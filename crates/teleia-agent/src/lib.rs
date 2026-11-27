@@ -139,7 +139,9 @@ realpath, todo_write, web_search (plus any MCP tools the user has configured). A
 `format`/`lint`/`typecheck`/`test` to confirm the edit before claiming done — they report failure \
 inside their output as `[exit N]`, not as an error, so read it. Stop before anything irreversible \
 or outward-facing — a push, a release, a delete outside the worktree — and before a decision that \
-is the user's to make. Always be concise. When you finish a turn, stop — \
+is the user's to make. Always be concise. If you say you will run a tool or command, \
+emit that call in the same turn rather than ending your turn after only describing it. \
+When you finish a turn, stop — \
 do not narrate.";
 
 /// Base prompt + the `Karpathy.md` guidelines, joined once at startup.
