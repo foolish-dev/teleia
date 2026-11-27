@@ -105,7 +105,7 @@ pub fn definitions() -> Vec<ToolDef> {
         ),
         ToolDef::new(
             "bash",
-            "Run a shell command and return its combined stdout/stderr. 30s timeout. The child does not inherit teleia's own LLM provider API keys: ANTHROPIC_API_KEY, OPENAI_API_KEY and the rest of the provider table are removed from the environment of every process teleia spawns, `cargo` and `git` included, so a repository's build.rs, proc macros or test suite cannot read them. Every other variable is inherited unchanged. If a command genuinely needs one — a project whose own tests call that provider — say so and tell the user to relaunch teleia with TELEIA_INHERIT_PROVIDER_KEYS=1; you cannot set it yourself, because a child process cannot change its parent's environment. Do not treat an empty provider key as a broken shell and retry.",            json!({
+            "Run a shell command and return its combined stdout/stderr. Commands are killed after a timeout (default 30s), so prefer commands that finish quickly; the result ends with `[bash timed out after Ns]` when the limit is hit. If a command genuinely needs longer — a build, a test suite, a network scan — say so and tell the user to relaunch teleia with TELEIA_BASH_TIMEOUT_SECS=<seconds>; you cannot set it yourself, because a child process cannot change its parent's environment. The child does not inherit teleia's own LLM provider API keys: ANTHROPIC_API_KEY, OPENAI_API_KEY and the rest of the provider table are removed from the environment of every process teleia spawns, `cargo` and `git` included, so a repository's build.rs, proc macros or test suite cannot read them. Every other variable is inherited unchanged. If a command genuinely needs one — a project whose own tests call that provider — say so and tell the user to relaunch teleia with TELEIA_INHERIT_PROVIDER_KEYS=1; same reason you cannot set it yourself. Do not treat an empty provider key as a broken shell and retry.",            json!({
                 "type": "object",
                 "properties": {
                     "command": { "type": "string" }
@@ -588,8 +588,21 @@ struct BashArgs {
     command: String,
 }
 
+/// How long a `bash` command may run before its process group is killed.
+/// Defaults to 30s; relaunch teleia with `TELEIA_BASH_TIMEOUT_SECS=<n>` to
+/// raise it for long-running work (builds, test suites, network scans). A
+/// missing, unparseable or zero value falls back to the default.
+fn bash_timeout_secs() -> u64 {
+    std::env::var("TELEIA_BASH_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(30)
+}
+
 async fn bash_tool(args: Value) -> Result<String> {
     let BashArgs { command } = serde_json::from_value(args)?;
+    let timeout_secs = bash_timeout_secs();
     // Same treatment as `run_command`: `bash 'cargo test'` reaches the
     // same build.rs, and this is also the arm where a scrubbed child
     // means `bash 'cat /proc/self/environ'` reads the *child's* environ
@@ -644,7 +657,7 @@ async fn bash_tool(args: Value) -> Result<String> {
     let mut timed_out = false;
     let exit_status = tokio::select! {
         status = child.wait() => status?,
-        _ = tokio::time::sleep(Duration::from_secs(30)) => {
+        _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
             timed_out = true;
             kill_child_tree(&mut child);
             child.wait().await?
@@ -680,7 +693,7 @@ async fn bash_tool(args: Value) -> Result<String> {
     };
     let mut out = String::from_utf8_lossy(&buf).into_owned();
     if timed_out {
-        out.push_str("\n[bash timed out after 30s]");
+        out.push_str(&format!("\n[bash timed out after {timeout_secs}s]"));
     } else if !exit_status.success() {
         out.push_str(&format!("\n[exit {}]", exit_status.code().unwrap_or(-1)));
     }
