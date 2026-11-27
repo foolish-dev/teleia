@@ -2560,6 +2560,10 @@ mod tests {
         assert!(result.contains("err"));
     }
 
+    // Unix-only, like kill_child_tree_reaps_a_running_sleep below: the test
+    // relies on `sleep` and on the process-group kill the timeout arm performs,
+    // neither of which is the same on Windows.
+    #[cfg(unix)]
     #[tokio::test]
     async fn bash_kills_and_marks_a_command_that_exceeds_the_timeout() {
         // A command that outlives the budget is killed and the result carries
