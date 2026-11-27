@@ -257,8 +257,30 @@ impl McpClient {
     /// binary blobs we drop a `[binary resource <uri>]` placeholder so
     /// the agent at least sees they exist.
     pub async fn read_resource(&mut self, uri: &str) -> Result<String> {
+        self.read_resource_with_timeout(uri, mcp_call_timeout_secs())
+            .await
+    }
+
+    /// `read_resource` with an explicit budget, split out for tests like
+    /// `call_tool_with_timeout`. `resources/read` is reachable at runtime
+    /// through the synthetic `mcp_read_resource` tool, so a server that
+    /// blocks on it would freeze the turn exactly as a hung `tools/call`
+    /// would; the same backstop applies.
+    async fn read_resource_with_timeout(&mut self, uri: &str, timeout_secs: u64) -> Result<String> {
         let params = json!({ "uri": uri });
-        let result = self.request("resources/read", params).await?;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(timeout_secs),
+            self.request("resources/read", params),
+        )
+        .await
+        .map_err(|_| {
+            anyhow!(
+                "MCP `{}` resource read timed out after {timeout_secs}s; \
+                 relaunch teleia with TELEIA_MCP_TIMEOUT_SECS=<seconds> if this \
+                 resource genuinely needs longer",
+                self.name
+            )
+        })??;
         Ok(flatten_resource_contents(&result))
     }
 
@@ -1162,6 +1184,51 @@ while True:
             .call_tool_with_timeout("anything", "{}", 1)
             .await
             .expect_err("a never-replying tool must time out");
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "timeout did not fire promptly"
+        );
+        let msg = format!("{err:#}");
+        assert!(msg.contains("timed out after 1s"), "got: {msg}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn read_resource_times_out_when_the_server_never_replies() {
+        // `resources/read` shares the unbounded-await hazard with
+        // `tools/call` and is reachable at runtime via `mcp_read_resource`,
+        // so it gets the same backstop. Stub answers `initialize`, hangs on
+        // `resources/read`.
+        let stub = r#"
+import sys, json, time
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    if msg.get("method") == "initialize":
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {}}) + "\n")
+        sys.stdout.flush()
+    elif msg.get("method") == "resources/read":
+        while True:
+            time.sleep(60)
+"#;
+        let entry = McpEntry {
+            command: "python3".to_string(),
+            args: vec!["-c".to_string(), stub.to_string()],
+            env: Default::default(),
+        };
+        let Ok(mut client) = McpClient::spawn("stub", &entry).await else {
+            return;
+        };
+        let start = std::time::Instant::now();
+        let err = client
+            .read_resource_with_timeout("file:///anything", 1)
+            .await
+            .expect_err("a never-replying resource read must time out");
         assert!(
             start.elapsed() < std::time::Duration::from_secs(20),
             "timeout did not fire promptly"
