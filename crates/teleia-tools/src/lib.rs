@@ -2569,12 +2569,18 @@ mod tests {
         let result = bash_run("echo before; sleep 30".to_string(), 1)
             .await
             .unwrap();
-        assert!(result.contains("before"), "keeps output seen before the kill");
+        assert!(
+            result.contains("before"),
+            "keeps output seen before the kill"
+        );
         assert!(
             result.contains("[bash timed out after 1s]"),
             "got: {result:?}"
         );
-        assert!(start.elapsed() < Duration::from_secs(20), "killed, not waited out");
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "killed, not waited out"
+        );
     }
 
     #[cfg(unix)]
