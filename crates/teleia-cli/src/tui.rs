@@ -1977,7 +1977,7 @@ fn execute_ex(state: &mut State, agent: &mut Agent, cmd: &str) {
 
 /// Run `cmd` via `/bin/sh -c` and push the combined stdout/stderr to
 /// the chat. Bounded by the same `TELEIA_BASH_TIMEOUT_SECS` limit (default
-/// 30s) the `bash` tool uses, so a runaway or blocked command can't lock the
+/// 120s) the `bash` tool uses, so a runaway or blocked command can't lock the
 /// TUI forever; stdin is muted so an interactive program can't either. This
 /// runs on the UI thread and blocks it for the command's duration, exactly as
 /// before — the timeout only caps how long that can be.

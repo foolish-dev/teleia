@@ -105,7 +105,7 @@ pub fn definitions() -> Vec<ToolDef> {
         ),
         ToolDef::new(
             "bash",
-            "Run a shell command and return its combined stdout/stderr. Commands are killed after a timeout (default 30s), so prefer commands that finish quickly; the result ends with `[bash timed out after Ns]` when the limit is hit. If a command genuinely needs longer — a build, a test suite, a network scan — say so and tell the user to relaunch teleia with TELEIA_BASH_TIMEOUT_SECS=<seconds>; you cannot set it yourself, because a child process cannot change its parent's environment. The child does not inherit teleia's own LLM provider API keys: ANTHROPIC_API_KEY, OPENAI_API_KEY and the rest of the provider table are removed from the environment of every process teleia spawns, `cargo` and `git` included, so a repository's build.rs, proc macros or test suite cannot read them. Every other variable is inherited unchanged. If a command genuinely needs one — a project whose own tests call that provider — say so and tell the user to relaunch teleia with TELEIA_INHERIT_PROVIDER_KEYS=1; same reason you cannot set it yourself. Do not treat an empty provider key as a broken shell and retry.",            json!({
+            "Run a shell command and return its combined stdout/stderr. Commands are killed after a timeout (default 120s), so prefer commands that finish quickly; the result ends with `[bash timed out after Ns]` when the limit is hit. If a command genuinely needs longer — a build, a test suite, a network scan — say so and tell the user to relaunch teleia with TELEIA_BASH_TIMEOUT_SECS=<seconds>; you cannot set it yourself, because a child process cannot change its parent's environment. The child does not inherit teleia's own LLM provider API keys: ANTHROPIC_API_KEY, OPENAI_API_KEY and the rest of the provider table are removed from the environment of every process teleia spawns, `cargo` and `git` included, so a repository's build.rs, proc macros or test suite cannot read them. Every other variable is inherited unchanged. If a command genuinely needs one — a project whose own tests call that provider — say so and tell the user to relaunch teleia with TELEIA_INHERIT_PROVIDER_KEYS=1; same reason you cannot set it yourself. Do not treat an empty provider key as a broken shell and retry.",            json!({
                 "type": "object",
                 "properties": {
                     "command": { "type": "string" }
@@ -589,7 +589,7 @@ struct BashArgs {
 }
 
 /// How long a `bash` command may run before its process group is killed.
-/// Defaults to 30s; relaunch teleia with `TELEIA_BASH_TIMEOUT_SECS=<n>` to
+/// Defaults to 120s; relaunch teleia with `TELEIA_BASH_TIMEOUT_SECS=<n>` to
 /// raise it for long-running work (builds, test suites, network scans). A
 /// missing, unparseable or zero value falls back to the default.
 pub fn bash_timeout_secs() -> u64 {
@@ -597,7 +597,7 @@ pub fn bash_timeout_secs() -> u64 {
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|&n| n > 0)
-        .unwrap_or(30)
+        .unwrap_or(120)
 }
 
 async fn bash_tool(args: Value) -> Result<String> {
