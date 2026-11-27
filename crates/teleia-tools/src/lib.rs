@@ -602,7 +602,13 @@ pub fn bash_timeout_secs() -> u64 {
 
 async fn bash_tool(args: Value) -> Result<String> {
     let BashArgs { command } = serde_json::from_value(args)?;
-    let timeout_secs = bash_timeout_secs();
+    bash_run(command, bash_timeout_secs()).await
+}
+
+/// The body of the `bash` tool, with the timeout passed in so tests can drive
+/// the timeout path with a short budget instead of mutating the process-wide
+/// `TELEIA_BASH_TIMEOUT_SECS` env var.
+async fn bash_run(command: String, timeout_secs: u64) -> Result<String> {
     // Same treatment as `run_command`: `bash 'cargo test'` reaches the
     // same build.rs, and this is also the arm where a scrubbed child
     // means `bash 'cat /proc/self/environ'` reads the *child's* environ
@@ -2552,6 +2558,23 @@ mod tests {
         let result = dispatch("bash", &args).await.unwrap();
         assert!(result.contains("out"));
         assert!(result.contains("err"));
+    }
+
+    #[tokio::test]
+    async fn bash_kills_and_marks_a_command_that_exceeds_the_timeout() {
+        // A command that outlives the budget is killed and the result carries
+        // the timeout marker naming the actual limit. Driven through bash_run
+        // with a 1s budget so the test is quick and doesn't touch the env.
+        let start = std::time::Instant::now();
+        let result = bash_run("echo before; sleep 30".to_string(), 1)
+            .await
+            .unwrap();
+        assert!(result.contains("before"), "keeps output seen before the kill");
+        assert!(
+            result.contains("[bash timed out after 1s]"),
+            "got: {result:?}"
+        );
+        assert!(start.elapsed() < Duration::from_secs(20), "killed, not waited out");
     }
 
     #[cfg(unix)]
