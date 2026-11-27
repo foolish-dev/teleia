@@ -1976,38 +1976,79 @@ fn execute_ex(state: &mut State, agent: &mut Agent, cmd: &str) {
 }
 
 /// Run `cmd` via `/bin/sh -c` and push the combined stdout/stderr to
-/// the chat. Same 30s timeout the `bash` tool uses; stdin is muted so
-/// an interactive program can't lock the TUI.
+/// the chat. Bounded by the same `TELEIA_BASH_TIMEOUT_SECS` limit (default
+/// 30s) the `bash` tool uses, so a runaway or blocked command can't lock the
+/// TUI forever; stdin is muted so an interactive program can't either. This
+/// runs on the UI thread and blocks it for the command's duration, exactly as
+/// before — the timeout only caps how long that can be.
 fn run_inline_shell(state: &mut State, cmd: &str) {
+    use std::io::Read;
     use std::process::{Command, Stdio};
-    let out = Command::new("sh")
+    let secs = teleia_tools::bash_timeout_secs();
+    let mut child = match Command::new("sh")
         .arg("-c")
         .arg(cmd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .output();
-    match out {
-        Ok(o) => {
-            let mut body = String::from_utf8_lossy(&o.stdout).into_owned();
-            if !o.stderr.is_empty() {
-                if !body.is_empty() {
-                    body.push('\n');
-                }
-                body.push_str(&String::from_utf8_lossy(&o.stderr));
-            }
-            if !o.status.success() {
-                body.push_str(&format!("\n[exit {}]", o.status.code().unwrap_or(-1)));
-            }
-            let body = if body.is_empty() {
-                "(no output)".to_string()
-            } else {
-                body
-            };
-            state.push(Entry::Info(format!("$ {cmd}\n{body}")));
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            state.push(Entry::Error(format!("!{cmd}: {e}")));
+            return;
         }
-        Err(e) => state.push(Entry::Error(format!("!{cmd}: {e}"))),
+    };
+    // Poll for exit, killing the child once the budget elapses. On a full
+    // pipe buffer (output past ~64 KiB with nothing draining it) the child
+    // blocks on write and never exits on its own; the timeout then kills it
+    // and we read back whatever the buffer held.
+    let start = Instant::now();
+    let timed_out = loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break false,
+            Ok(None) => {
+                if start.elapsed() >= Duration::from_secs(secs) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => {
+                state.push(Entry::Error(format!("!{cmd}: {e}")));
+                return;
+            }
+        }
+    };
+    let status = child.try_wait().ok().flatten();
+    let mut body = String::new();
+    if let Some(mut so) = child.stdout.take() {
+        let _ = so.read_to_string(&mut body);
     }
+    let mut err = String::new();
+    if let Some(mut se) = child.stderr.take() {
+        let _ = se.read_to_string(&mut err);
+    }
+    if !err.is_empty() {
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        body.push_str(&err);
+    }
+    if timed_out {
+        body.push_str(&format!("\n[timed out after {secs}s]"));
+    } else if let Some(st) = status {
+        if !st.success() {
+            body.push_str(&format!("\n[exit {}]", st.code().unwrap_or(-1)));
+        }
+    }
+    let body = if body.is_empty() {
+        "(no output)".to_string()
+    } else {
+        body
+    };
+    state.push(Entry::Info(format!("$ {cmd}\n{body}")));
 }
 
 /// Pure translation from ex-style ":<name> [arg]" to the matching slash

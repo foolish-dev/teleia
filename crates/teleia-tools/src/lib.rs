@@ -592,7 +592,7 @@ struct BashArgs {
 /// Defaults to 30s; relaunch teleia with `TELEIA_BASH_TIMEOUT_SECS=<n>` to
 /// raise it for long-running work (builds, test suites, network scans). A
 /// missing, unparseable or zero value falls back to the default.
-fn bash_timeout_secs() -> u64 {
+pub fn bash_timeout_secs() -> u64 {
     std::env::var("TELEIA_BASH_TIMEOUT_SECS")
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())

@@ -1312,6 +1312,7 @@ impl Agent {
 
             let mut steps = 0usize;
             let mut retry_streak = RetryStreak::default();
+            let mut empty_retries = 0usize;
             loop {
                 if steps >= MAX_TOOL_STEPS {
                     // History ends on a tool result here (a valid stop), so
@@ -1376,8 +1377,40 @@ impl Agent {
                     );
                 }
 
+                // An empty completion — no text AND no tool call — means the
+                // model ended its turn without doing anything. It happens on
+                // long agentic loops right after a tool result; left alone the
+                // agent just freezes. Nudge it once rather than storing an
+                // empty assistant message and stopping silently; if it comes
+                // back empty again, say so instead of looping.
+                let has_content = !content_buf.trim().is_empty();
+                if !has_content && tool_calls.is_empty() {
+                    if empty_retries < 1 {
+                        empty_retries += 1;
+                        self.push(Message::User {
+                            content: "Your last turn produced no output and no tool call. \
+                                      Continue the task: either call a tool to take the next \
+                                      step, or write the final answer."
+                                .to_string(),
+                        })?;
+                        continue;
+                    }
+                    let note =
+                        "the model returned an empty response twice — stopping; ask me to continue"
+                            .to_string();
+                    yield TurnEvent::AssistantStart;
+                    yield TurnEvent::AssistantDelta(note.clone());
+                    yield TurnEvent::AssistantEnd;
+                    self.push(Message::Assistant {
+                        content: Some(note),
+                        tool_calls: Vec::new(),
+                    })?;
+                    yield TurnEvent::TurnEnd;
+                    return;
+                }
+
                 let assistant_msg = Message::Assistant {
-                    content: (!content_buf.is_empty()).then_some(content_buf.clone()),
+                    content: has_content.then(|| content_buf.clone()),
                     tool_calls: tool_calls.clone(),
                 };
                 self.push(assistant_msg)?;
@@ -1829,6 +1862,35 @@ mod tests {
         let mut agent = scripted_agent(base);
         let events = drive(&mut agent, "hi").await;
         assert_eq!(assistant_text(&events), "hello from the fake");
+        assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
+        server.join().expect("all scripted rounds consumed");
+    }
+
+    /// A round with no content and no tool call — an empty completion.
+    fn empty() -> Vec<serde_json::Value> {
+        vec![json!({"choices": [{"delta": {}, "finish_reason": "stop"}]})]
+    }
+
+    #[tokio::test]
+    async fn empty_turn_nudges_the_model_once() {
+        // First round is empty (the stall we saw live); the loop should nudge
+        // and re-ask rather than freeze, so the second round's answer is what
+        // the user ends up seeing. server.join asserts BOTH rounds were dialed.
+        let (base, server) = scripted_llm(vec![empty(), say("recovered")]);
+        let mut agent = scripted_agent(base);
+        let events = drive(&mut agent, "do it").await;
+        assert_eq!(assistant_text(&events), "recovered");
+        assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
+        server.join().expect("all scripted rounds consumed");
+    }
+
+    #[tokio::test]
+    async fn two_empty_turns_stop_with_a_note() {
+        // Nudged once, still empty: stop with a visible note instead of looping.
+        let (base, server) = scripted_llm(vec![empty(), empty()]);
+        let mut agent = scripted_agent(base);
+        let events = drive(&mut agent, "do it").await;
+        assert!(assistant_text(&events).contains("empty response twice"));
         assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
         server.join().expect("all scripted rounds consumed");
     }
