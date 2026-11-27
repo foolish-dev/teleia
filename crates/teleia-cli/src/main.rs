@@ -25,7 +25,7 @@ const DEFAULT_MODEL: &str = "hf.co/FoolDev/Thanatos-27B-HERETIC:Q4_K_M";
 /// pulled when the resolved base URL looks like Ollama.
 const DEFAULT_OLLAMA_MODELS: &[&str] = &[
     "hf.co/FoolDev/Thanatos-27B-HERETIC:Q4_K_M",
-    "hf.co/FoolDev/Janus-35B-HERETIC:Q4_K_M",
+    "hf.co/FoolDev/Janus-35B-HERETIC:latest",
 ];
 
 /// Cloud models surfaced in the `/model` dropdown even though they
