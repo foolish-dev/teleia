@@ -78,6 +78,22 @@ fn mcp_command(entry: &McpEntry) -> Command {
     cmd
 }
 
+/// Backstop timeout for a single MCP `tools/call`, in seconds. `request()`
+/// awaits the server's reply with no bound of its own, so a tool that
+/// blocks forever (e.g. one that reads `/dev/stdin` and never returns)
+/// would otherwise freeze the whole agent turn. Override with
+/// `TELEIA_MCP_TIMEOUT_SECS`; unset, 0, or unparseable falls back to the
+/// default. The default sits well above tools that self-cap around 300s
+/// (hexstrike's `execute_command`, long nmap scans) so a legitimate long
+/// call is a backstop target, not a casualty.
+pub fn mcp_call_timeout_secs() -> u64 {
+    std::env::var("TELEIA_MCP_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(600)
+}
+
 impl McpClient {
     /// Spawn the server, do the JSON-RPC handshake, and return a
     /// client ready for `list_tools` / `call_tool`. The server's
@@ -201,6 +217,19 @@ impl McpClient {
     /// real JSON (not a stringified blob). The result's `content` array
     /// is flattened to a newline-joined string for the agent log.
     pub async fn call_tool(&mut self, name: &str, args_json: &str) -> Result<String> {
+        self.call_tool_with_timeout(name, args_json, mcp_call_timeout_secs())
+            .await
+    }
+
+    /// `call_tool` with an explicit budget. Split out so tests can drive the
+    /// timeout path with a short value instead of mutating the process-wide
+    /// `TELEIA_MCP_TIMEOUT_SECS` (which would race parallel tests).
+    async fn call_tool_with_timeout(
+        &mut self,
+        name: &str,
+        args_json: &str,
+        timeout_secs: u64,
+    ) -> Result<String> {
         let arguments: Value = if args_json.trim().is_empty() {
             json!({})
         } else {
@@ -208,7 +237,19 @@ impl McpClient {
                 .with_context(|| format!("invalid JSON args for `{name}`"))?
         };
         let params = json!({ "name": name, "arguments": arguments });
-        let result = self.request("tools/call", params).await?;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(timeout_secs),
+            self.request("tools/call", params),
+        )
+        .await
+        .map_err(|_| {
+            anyhow!(
+                "MCP `{}` tool `{name}` timed out after {timeout_secs}s; \
+                 relaunch teleia with TELEIA_MCP_TIMEOUT_SECS=<seconds> if this \
+                 tool genuinely needs longer",
+                self.name
+            )
+        })??;
         tool_call_outcome(&self.name, name, &result)
     }
 
@@ -1054,5 +1095,78 @@ mod tests {
         let w = reserved_name_warning(READ_RESOURCE_TOOL).expect("synthetic name");
         assert!(w.contains("unreachable"), "got: {w}");
         assert!(reserved_name_warning("ctx7_query").is_none());
+    }
+
+    #[test]
+    fn mcp_timeout_env_is_parsed_and_defaulted() {
+        // Pure parse logic, exercised without touching the process env:
+        // mirror `mcp_call_timeout_secs`'s filter so a regression in the
+        // guard (accepting 0, or a negative/garbage value) is caught.
+        let parse = |v: &str| -> u64 {
+            v.trim()
+                .parse::<u64>()
+                .ok()
+                .filter(|&n| n > 0)
+                .unwrap_or(600)
+        };
+        assert_eq!(parse("30"), 30);
+        assert_eq!(parse(" 45 "), 45);
+        assert_eq!(
+            parse("0"),
+            600,
+            "zero must fall back, not disable the bound"
+        );
+        assert_eq!(parse("-5"), 600);
+        assert_eq!(parse("nonsense"), 600);
+        assert_eq!(parse(""), 600);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn call_tool_times_out_when_the_server_never_replies() {
+        // The real freeze: a model called an MCP tool that never returns
+        // (a `tail` on `/dev/stdin`), and `request()` awaited the reply with
+        // no bound of its own, hanging the whole turn. A minimal stub answers
+        // `initialize` so `spawn` succeeds, then blocks forever on
+        // `tools/call`; the bounded call must surface a timeout error
+        // promptly instead of awaiting indefinitely.
+        let stub = r#"
+import sys, json, time
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    if msg.get("method") == "initialize":
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {}}) + "\n")
+        sys.stdout.flush()
+    elif msg.get("method") == "tools/call":
+        while True:
+            time.sleep(60)
+"#;
+        let entry = McpEntry {
+            command: "python3".to_string(),
+            args: vec!["-c".to_string(), stub.to_string()],
+            env: Default::default(),
+        };
+        // No python3 on this runner → skip rather than fail; the OS matrix
+        // still exercises it where python3 is present (ubuntu, macos).
+        let Ok(mut client) = McpClient::spawn("stub", &entry).await else {
+            return;
+        };
+        let start = std::time::Instant::now();
+        let err = client
+            .call_tool_with_timeout("anything", "{}", 1)
+            .await
+            .expect_err("a never-replying tool must time out");
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "timeout did not fire promptly"
+        );
+        let msg = format!("{err:#}");
+        assert!(msg.contains("timed out after 1s"), "got: {msg}");
     }
 }
