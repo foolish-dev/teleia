@@ -616,18 +616,21 @@ async fn bash_run(command: String, timeout_secs: u64) -> Result<String> {
     // `scrub_credentials` on the login shell.
     let mut cmd = bash_command(&command); // SAFETY: pre_exec runs in the forked child before exec. dup2(1, 2)
                                           // routes the child's stderr fd onto stdout's pipe, so writes from
-                                          // both streams land in one buffer in emit order. setpgid(0, 0) puts
-                                          // bash in its own process group (pgid = bash's pid) so the timeout
-                                          // arm can SIGKILL the whole tree, not just bash. Unix-only; on other
-                                          // platforms stderr stays on the inherited fd and the timeout falls
-                                          // back to start_kill which only reaps bash itself.
+                                          // both streams land in one buffer in emit order. setsid() puts bash
+                                          // in a NEW SESSION with no controlling terminal, so a command that
+                                          // needs a password (sudo, ssh) runs its askpass helper via
+                                          // SUDO_ASKPASS/SSH_ASKPASS instead of trying to prompt on the tty the
+                                          // TUI owns (where it only hangs); as session leader bash's pgid = its
+                                          // pid, so the timeout arm can still SIGKILL the whole tree, not just
+                                          // bash. Unix-only; on other platforms stderr stays on the inherited fd
+                                          // and the timeout falls back to start_kill which only reaps bash itself.
     #[cfg(unix)]
     unsafe {
         cmd.pre_exec(|| {
             if libc::dup2(1, 2) == -1 {
                 return Err(std::io::Error::last_os_error());
             }
-            if libc::setpgid(0, 0) == -1 {
+            if libc::setsid() == -1 {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(())
@@ -653,8 +656,9 @@ async fn bash_run(command: String, timeout_secs: u64) -> Result<String> {
         }
     });
 
-    // bash's own pid == its process-group id (set via setpgid in
-    // pre_exec). Capture it before waiting — child.id() returns None once
+    // bash's own pid == its process-group id (bash is the leader of the new
+    // session setsid created in pre_exec). Capture it before waiting —
+    // child.id() returns None once
     // the child is reaped — so the normal-exit path below can SIGKILL the
     // whole group.
     #[cfg(unix)]
@@ -2584,6 +2588,28 @@ mod tests {
         assert!(
             start.elapsed() < Duration::from_secs(20),
             "killed, not waited out"
+        );
+    }
+
+    // Linux-only: reads /proc/<pid>/stat for the session id. The pre_exec
+    // setsid makes bash a session leader, whose session id equals its own pid;
+    // if this regressed to setpgid, bash would stay in teleia's session and
+    // the two would differ. The detached session is what lets sudo/ssh reach
+    // an askpass helper instead of hanging on the tty the TUI owns.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn bash_runs_as_its_own_session_leader_for_askpass() {
+        // Print bash's pid ($$) and its session id. Session id is field 6 of
+        // /proc/<pid>/stat, i.e. the 4th whitespace field after the ")" that
+        // closes comm (comm itself may contain spaces/parens, so split on the
+        // last ")").
+        let cmd = r#"printf '%s %s\n' "$$" "$(awk '{n=split($0,a,")"); split(a[n],b," "); print b[4]}' /proc/$$/stat)""#;
+        let out = bash_run(cmd.to_string(), 10).await.unwrap();
+        let nums: Vec<&str> = out.split_whitespace().take(2).collect();
+        assert_eq!(nums.len(), 2, "expected `pid sid`, got: {out:?}");
+        assert_eq!(
+            nums[0], nums[1],
+            "bash's session id must equal its pid (session leader via setsid); got: {out:?}"
         );
     }
 
