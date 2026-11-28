@@ -1313,6 +1313,7 @@ impl Agent {
             let mut steps = 0usize;
             let mut retry_streak = RetryStreak::default();
             let mut empty_retries = 0usize;
+            let mut dangling_retries = 0usize;
             loop {
                 if steps >= MAX_TOOL_STEPS {
                     // History ends on a tool result here (a valid stop), so
@@ -1416,6 +1417,28 @@ impl Agent {
                 self.push(assistant_msg)?;
 
                 if tool_calls.is_empty() {
+                    // A turn that ends by announcing an action — a trailing
+                    // colon, "…expose UPnP on 1900/udp — let me probe it:" — but
+                    // emits no tool call is almost always an abandoned step, not
+                    // a finished answer: a real final answer doesn't end on a
+                    // dangling colon. The model does this even with the system
+                    // prompt's same-turn rule, so nudge once; if it still stops,
+                    // accept it as the end (the narration is already stored, so
+                    // the model sees it on the retry).
+                    if has_content
+                        && dangling_retries < 1
+                        && content_buf.trim_end().ends_with(':')
+                    {
+                        dangling_retries += 1;
+                        self.push(Message::User {
+                            content: "Your last turn ended by announcing an action but called no \
+                                      tool. If you meant to run something, emit that tool call now; \
+                                      if you need information from me, ask a direct question; \
+                                      otherwise give the final answer."
+                                .to_string(),
+                        })?;
+                        continue;
+                    }
                     yield TurnEvent::TurnEnd;
                     return;
                 }
@@ -1891,6 +1914,42 @@ mod tests {
         let mut agent = scripted_agent(base);
         let events = drive(&mut agent, "do it").await;
         assert!(assistant_text(&events).contains("empty response twice"));
+        assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
+        server.join().expect("all scripted rounds consumed");
+    }
+
+    #[tokio::test]
+    async fn dangling_colon_turn_is_nudged_then_recovers() {
+        // The live stall on the current binary: the model wrote
+        // "…expose UPnP on 1900/udp — let me probe it:" and stopped with no
+        // tool call, despite the system prompt's same-turn rule. A turn whose
+        // content ends on a dangling colon is a likely-abandoned step, so the
+        // loop nudges once and the recovery round is what the user sees.
+        // server.join asserts BOTH rounds were dialed.
+        let (base, server) = scripted_llm(vec![
+            say("Checking UPnP — let me probe it:"),
+            say("Port 1900 is closed."),
+        ]);
+        let mut agent = scripted_agent(base);
+        let events = drive(&mut agent, "get into the device").await;
+        assert!(
+            assistant_text(&events).contains("Port 1900 is closed."),
+            "got: {}",
+            assistant_text(&events)
+        );
+        assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
+        server.join().expect("all scripted rounds consumed");
+    }
+
+    #[tokio::test]
+    async fn dangling_colon_is_nudged_at_most_once() {
+        // Nudged once and the model stops on a colon again: accept it as the
+        // end rather than nudging forever. Exactly two rounds are scripted, so
+        // a second nudge would dial a third request and hang — reaching
+        // TurnEnd with both rounds consumed proves it stopped.
+        let (base, server) = scripted_llm(vec![say("First: "), say("second:")]);
+        let mut agent = scripted_agent(base);
+        let events = drive(&mut agent, "go").await;
         assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
         server.join().expect("all scripted rounds consumed");
     }
