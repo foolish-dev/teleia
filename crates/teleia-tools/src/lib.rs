@@ -2572,9 +2572,13 @@ mod tests {
     async fn bash_kills_and_marks_a_command_that_exceeds_the_timeout() {
         // A command that outlives the budget is killed and the result carries
         // the timeout marker naming the actual limit. Driven through bash_run
-        // with a 1s budget so the test is quick and doesn't touch the env.
+        // with a 3s budget: short enough to stay quick (sleep 30 ≫ 3s, so it
+        // still times out and is killed), but with enough head room that a
+        // loaded CI runner finishes bash's fork+exec and runs `echo before`
+        // before the timer fires — a 1s budget occasionally lost that race and
+        // captured no pre-kill output.
         let start = std::time::Instant::now();
-        let result = bash_run("echo before; sleep 30".to_string(), 1)
+        let result = bash_run("echo before; sleep 30".to_string(), 3)
             .await
             .unwrap();
         assert!(
@@ -2582,7 +2586,7 @@ mod tests {
             "keeps output seen before the kill"
         );
         assert!(
-            result.contains("[bash timed out after 1s]"),
+            result.contains("[bash timed out after 3s]"),
             "got: {result:?}"
         );
         assert!(
