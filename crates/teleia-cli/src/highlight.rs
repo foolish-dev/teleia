@@ -27,6 +27,8 @@ pub struct Palette {
     pub type_: Color,
     pub comment: Color,
     pub punctuation: Color,
+    pub parameter: Color,
+    pub attribute: Color,
     pub fg: Color,
 }
 
@@ -126,11 +128,11 @@ fn classify(scope: &str, p: Palette) -> (Color, bool, bool) {
     } else if scope.contains("keyword") || scope.contains("storage.modifier") {
         (p.keyword, true, false)
     } else if scope.contains("variable.parameter") || scope.contains("variable.other.member") {
-        (p.fg, false, false)
+        (p.parameter, false, false)
     } else if scope.contains("punctuation") {
         (p.punctuation, false, false)
     } else if scope.contains("entity.other.attribute-name") {
-        (p.keyword, false, false)
+        (p.attribute, false, false)
     } else {
         (p.fg, false, false)
     }
@@ -168,7 +170,9 @@ mod tests {
             function: Color::Rgb(122, 162, 247),
             type_: Color::Rgb(125, 207, 255),
             comment: Color::Rgb(86, 95, 137),
-            punctuation: Color::Rgb(86, 95, 137),
+            punctuation: Color::Rgb(169, 177, 214),
+            parameter: Color::Rgb(255, 158, 100),
+            attribute: Color::Rgb(255, 0, 124),
             fg: Color::Rgb(192, 202, 245),
         }
     }

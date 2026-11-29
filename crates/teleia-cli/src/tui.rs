@@ -175,6 +175,30 @@ struct Theme {
     fg: Color,
     bg: Color,
     bg_hl: Color,
+    // Extended palette grogu also provides (and grogu_palette ships). orange
+    // and magenta fill the hue-wheel gaps with no ANSI slot; light_fg/black are
+    // the muted-white / darkest-neutral ANSI ends; the brights are the ANSI
+    // 9-14 emphasis variants. The highlighter uses the ones that earn a role
+    // (see highlight_palette); each defaults to an existing colour when a
+    // palette omits it.
+    orange: Color,
+    magenta: Color,
+    light_fg: Color,
+    bright_blue: Color,
+    bright_purple: Color,
+    // Carried so teleia's palette mirrors grogu's in full, but with no fg role
+    // in the TUI yet: `black` is ANSI-0 (darker than `bg`), and these brights
+    // have no highlight slot their base accent doesn't already fill.
+    #[allow(dead_code)]
+    black: Color,
+    #[allow(dead_code)]
+    bright_red: Color,
+    #[allow(dead_code)]
+    bright_green: Color,
+    #[allow(dead_code)]
+    bright_yellow: Color,
+    #[allow(dead_code)]
+    bright_cyan: Color,
 }
 
 const TOKYO_NIGHT: Theme = Theme {
@@ -188,6 +212,16 @@ const TOKYO_NIGHT: Theme = Theme {
     fg: Color::Rgb(192, 202, 245),
     bg: Color::Rgb(26, 27, 38),
     bg_hl: Color::Rgb(40, 52, 87),
+    orange: Color::Rgb(255, 158, 100),
+    magenta: Color::Rgb(255, 0, 124),
+    light_fg: Color::Rgb(169, 177, 214),
+    black: Color::Rgb(21, 22, 30),
+    bright_red: Color::Rgb(255, 137, 157),
+    bright_green: Color::Rgb(159, 224, 68),
+    bright_yellow: Color::Rgb(250, 186, 74),
+    bright_blue: Color::Rgb(141, 176, 255),
+    bright_purple: Color::Rgb(199, 169, 255),
+    bright_cyan: Color::Rgb(164, 218, 255),
 };
 
 const CATPPUCCIN: Theme = Theme {
@@ -197,10 +231,21 @@ const CATPPUCCIN: Theme = Theme {
     red: Color::Rgb(243, 139, 168),
     blue: Color::Rgb(137, 180, 250),
     green: Color::Rgb(166, 227, 161),
-    dim: Color::Rgb(108, 112, 134), // overlay1
-    fg: Color::Rgb(205, 214, 244),  // text
-    bg: Color::Rgb(30, 30, 46),     // base
-    bg_hl: Color::Rgb(49, 50, 68),  // surface0
+    dim: Color::Rgb(108, 112, 134),      // overlay1
+    fg: Color::Rgb(205, 214, 244),       // text
+    bg: Color::Rgb(30, 30, 46),          // base
+    bg_hl: Color::Rgb(49, 50, 68),       // surface0
+    orange: Color::Rgb(250, 179, 135),   // peach
+    magenta: Color::Rgb(245, 194, 231),  // flamingo-ish
+    light_fg: Color::Rgb(186, 194, 222), // subtext1
+    black: Color::Rgb(69, 71, 90),       // surface1
+    // Catppuccin keeps bright == normal.
+    bright_red: Color::Rgb(243, 139, 168),
+    bright_green: Color::Rgb(166, 227, 161),
+    bright_yellow: Color::Rgb(249, 226, 175),
+    bright_blue: Color::Rgb(137, 180, 250),
+    bright_purple: Color::Rgb(203, 166, 247),
+    bright_cyan: Color::Rgb(148, 226, 213),
 };
 
 const DRACULA: Theme = Theme {
@@ -214,6 +259,16 @@ const DRACULA: Theme = Theme {
     fg: Color::Rgb(248, 248, 242),
     bg: Color::Rgb(40, 42, 54),
     bg_hl: Color::Rgb(68, 71, 90), // current line
+    orange: Color::Rgb(255, 184, 108),
+    magenta: Color::Rgb(255, 121, 198), // pink
+    light_fg: Color::Rgb(248, 248, 242),
+    black: Color::Rgb(33, 34, 44),
+    bright_red: Color::Rgb(255, 110, 110),
+    bright_green: Color::Rgb(105, 255, 148),
+    bright_yellow: Color::Rgb(255, 255, 165),
+    bright_blue: Color::Rgb(164, 255, 255),
+    bright_purple: Color::Rgb(214, 172, 255),
+    bright_cyan: Color::Rgb(164, 255, 255),
 };
 
 const THEMES: &[(&str, &Theme)] = &[
@@ -271,17 +326,41 @@ fn parse_hex_palette(s: &str) -> Option<Theme> {
         let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
         Some(Color::Rgb(r, g, b))
     };
+    let bg = get("bg")?;
+    let bg_hl = get("bg_hl")?;
+    let fg = get("fg")?;
+    let dim = get("dim")?;
+    let red = get("red")?;
+    let green = get("green")?;
+    let yellow = get("yellow")?;
+    let blue = get("blue")?;
+    let purple = get("purple")?;
+    let cyan = get("cyan")?;
+    // The ten above are required. The extended colours are optional: a palette
+    // from an older grogu (or any 10-field producer) carries only those ten, so
+    // each new field falls back to the nearest existing one rather than failing
+    // the whole parse.
     Some(Theme {
-        bg: get("bg")?,
-        bg_hl: get("bg_hl")?,
-        fg: get("fg")?,
-        dim: get("dim")?,
-        red: get("red")?,
-        green: get("green")?,
-        yellow: get("yellow")?,
-        blue: get("blue")?,
-        purple: get("purple")?,
-        cyan: get("cyan")?,
+        bg,
+        bg_hl,
+        fg,
+        dim,
+        red,
+        green,
+        yellow,
+        blue,
+        purple,
+        cyan,
+        orange: get("orange").unwrap_or(yellow),
+        magenta: get("magenta").unwrap_or(purple),
+        light_fg: get("light_fg").unwrap_or(fg),
+        black: get("black").unwrap_or(bg),
+        bright_red: get("bright_red").unwrap_or(red),
+        bright_green: get("bright_green").unwrap_or(green),
+        bright_yellow: get("bright_yellow").unwrap_or(yellow),
+        bright_blue: get("bright_blue").unwrap_or(blue),
+        bright_purple: get("bright_purple").unwrap_or(purple),
+        bright_cyan: get("bright_cyan").unwrap_or(cyan),
     })
 }
 
@@ -5948,13 +6027,19 @@ fn welcome_banner(width: u16, frame: usize) -> Vec<Line<'static>> {
 fn highlight_palette() -> highlight::Palette {
     let th = theme();
     highlight::Palette {
-        keyword: th.purple,
+        // Bold roles take the bright variant, the way bold text goes bright in a
+        // terminal; the others keep their base accent.
+        keyword: th.bright_purple,
         string: th.green,
         number: th.yellow,
-        function: th.blue,
+        function: th.bright_blue,
         type_: th.cyan,
         comment: th.dim,
-        punctuation: th.dim,
+        // Punctuation was th.dim — identical to comments. light_fg keeps it quiet
+        // but no longer indistinguishable from a comment.
+        punctuation: th.light_fg,
+        parameter: th.orange,
+        attribute: th.magenta,
         fg: th.fg,
     }
 }
@@ -6216,6 +6301,27 @@ mod tests {
         // A fully valid palette still parses.
         let ok = r##"{"bg":"#1a1b26","bg_hl":"#283457","fg":"#c0caf5","dim":"#414868","red":"#f7768e","green":"#9ece6a","yellow":"#e0af68","blue":"#7aa2f7","purple":"#bb9af7","cyan":"#7dcfff"}"##;
         assert!(parse_hex_palette(ok).is_some());
+    }
+
+    #[test]
+    fn parse_hex_palette_fills_extended_colours_and_falls_back() {
+        // A legacy 10-field palette (an older grogu) still parses: the extended
+        // colours fall back to a core colour rather than failing the whole parse.
+        let ten = r##"{"bg":"#1a1b26","bg_hl":"#283457","fg":"#c0caf5","dim":"#414868","red":"#f7768e","green":"#9ece6a","yellow":"#e0af68","blue":"#7aa2f7","purple":"#bb9af7","cyan":"#7dcfff"}"##;
+        let t = parse_hex_palette(ten).expect("legacy 10-field palette parses");
+        assert_eq!(t.orange, t.yellow, "orange falls back to yellow");
+        assert_eq!(t.magenta, t.purple, "magenta falls back to purple");
+        assert_eq!(t.light_fg, t.fg);
+        assert_eq!(t.black, t.bg);
+        assert_eq!(t.bright_red, t.red);
+
+        // A full palette sets each extended colour to its own value.
+        let full = r##"{"bg":"#1a1b26","bg_hl":"#283457","fg":"#c0caf5","dim":"#414868","red":"#f7768e","green":"#9ece6a","yellow":"#e0af68","blue":"#7aa2f7","purple":"#bb9af7","cyan":"#7dcfff","orange":"#ff9e64","magenta":"#ff007c","light_fg":"#a9b1d6","black":"#15161e","bright_red":"#ff899d","bright_green":"#9fe044","bright_yellow":"#faba4a","bright_blue":"#8db0ff","bright_purple":"#c7a9ff","bright_cyan":"#a4daff"}"##;
+        let t = parse_hex_palette(full).expect("full 20-field palette parses");
+        assert_eq!(t.orange, Color::Rgb(255, 158, 100));
+        assert_ne!(t.orange, t.yellow, "orange is now its own colour");
+        assert_eq!(t.black, Color::Rgb(21, 22, 30));
+        assert_eq!(t.bright_blue, Color::Rgb(141, 176, 255));
     }
 
     #[test]
