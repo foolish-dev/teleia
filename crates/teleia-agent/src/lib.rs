@@ -504,6 +504,42 @@ fn incomplete_tool_args(output: &str) -> bool {
 /// repeating the same truncated call.
 const INCOMPLETE_TOOL_ARGS_HINT: &str = "\n\n[teleia] a required argument was missing from that tool call — a large value (e.g. a file's `content`) was likely dropped while encoding the call. Resend it with the field present; for large files, write them in smaller pieces across multiple calls.";
 
+/// True when a text-only turn *announces* an action and then narrates past it
+/// instead of calling a tool — e.g. "Now let me finish task 7: create the
+/// SVGs. This removes the CDN dependency." The turn-loop's dangling-colon check
+/// only catches announcements that *end* the turn on the colon; this catches
+/// the ones that keep writing descriptive prose after it. Matches a
+/// first-person imminent-action clause ("let me", "I'll", …) followed, within
+/// the same clause, by a colon — so "let me know if you want X." (a closing,
+/// no colon in the clause) and "Done: …" (no action verb) both stay clear.
+/// The caller still excludes turns ending in `?` or `:`; calibrated on the live
+/// store at 1 true positive / 0 false positives across 85 text-only turns.
+fn announces_unacted_action(content: &str) -> bool {
+    // "now let me" contains "let me", "next, i'll" contains "i'll" — the base
+    // phrases subsume those, so this short set is enough.
+    const PHRASES: [&str; 5] = ["let me ", "let's ", "i'll ", "i will ", "i'm going to "];
+    let lower = content.to_ascii_lowercase();
+    for phrase in PHRASES {
+        let mut from = 0;
+        while let Some(idx) = lower[from..].find(phrase) {
+            let start = from + idx + phrase.len();
+            // Scan the clause after the phrase (up to 80 chars) for a colon,
+            // stopping at sentence-ending punctuation or a newline — the
+            // equivalent of the regex `[^.?!:\n]{0,80}:`.
+            let end = lower.len().min(start + 80);
+            for ch in lower[start..end].chars() {
+                match ch {
+                    ':' => return true,
+                    '.' | '?' | '!' | '\n' => break,
+                    _ => {}
+                }
+            }
+            from = start;
+        }
+    }
+    false
+}
+
 /// Appended when the model re-issues a call that already failed with the
 /// exact same arguments — recovery hints alone don't always break the loop,
 /// so name the loop itself.
@@ -1417,17 +1453,23 @@ impl Agent {
                 self.push(assistant_msg)?;
 
                 if tool_calls.is_empty() {
-                    // A turn that ends by announcing an action — a trailing
-                    // colon, "…expose UPnP on 1900/udp — let me probe it:" — but
-                    // emits no tool call is almost always an abandoned step, not
-                    // a finished answer: a real final answer doesn't end on a
-                    // dangling colon. The model does this even with the system
-                    // prompt's same-turn rule, so nudge once; if it still stops,
-                    // accept it as the end (the narration is already stored, so
-                    // the model sees it on the retry).
+                    // A turn that announces an action but emits no tool call is
+                    // almost always an abandoned step, not a finished answer.
+                    // Two shapes: a trailing colon ("…let me probe it:"), or an
+                    // announcement that keeps writing past the colon into prose
+                    // ("Now let me finish task 7: create the SVGs. …") — see
+                    // [`announces_unacted_action`]. A turn that ends on a
+                    // question mark is a real question to the user, so leave it.
+                    // The model does this even with the system prompt's
+                    // same-turn rule, so nudge once; if it still stops, accept
+                    // it as the end (the narration is already stored, so the
+                    // model sees it on the retry).
+                    let trimmed = content_buf.trim_end();
                     if has_content
                         && dangling_retries < 1
-                        && content_buf.trim_end().ends_with(':')
+                        && (trimmed.ends_with(':')
+                            || (!trimmed.ends_with('?')
+                                && announces_unacted_action(&content_buf)))
                     {
                         dangling_retries += 1;
                         self.push(Message::User {
@@ -1939,6 +1981,64 @@ mod tests {
         );
         assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
         server.join().expect("all scripted rounds consumed");
+    }
+
+    #[tokio::test]
+    async fn announced_action_past_a_mid_text_colon_is_nudged() {
+        // The live freeze the dangling-colon check missed: the model announced
+        // an action after a colon but kept writing descriptive prose, so the
+        // turn ends on a period, not the colon. It still called no tool, so the
+        // loop nudges once and the recovery round is what the user sees.
+        let (base, server) = scripted_llm(vec![
+            say("Now let me finish task 7: create the badge SVGs. This drops the CDN dependency."),
+            say("Task 7 done."),
+        ]);
+        let mut agent = scripted_agent(base);
+        let events = drive(&mut agent, "finish the profile").await;
+        assert!(
+            assistant_text(&events).contains("Task 7 done."),
+            "got: {}",
+            assistant_text(&events)
+        );
+        assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
+        server.join().expect("all scripted rounds consumed");
+    }
+
+    #[tokio::test]
+    async fn question_to_the_user_is_not_nudged() {
+        // A turn that announces a plan but ends on a question to the user is a
+        // real turn end, not an abandoned step — even though it contains an
+        // action clause with a colon. Only one round is scripted, so a stray
+        // nudge would dial a second request and hang.
+        let (base, server) = scripted_llm(vec![say(
+            "Let me outline the plan: step one, step two. Proceed?",
+        )]);
+        let mut agent = scripted_agent(base);
+        let events = drive(&mut agent, "plan it").await;
+        assert!(
+            assistant_text(&events).contains("Proceed?"),
+            "got: {}",
+            assistant_text(&events)
+        );
+        assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
+        server.join().expect("all scripted rounds consumed");
+    }
+
+    #[test]
+    fn announces_unacted_action_distinguishes_stalls_from_closings() {
+        // Fires on an action clause followed by a colon…
+        assert!(announces_unacted_action(
+            "Now let me finish task 7: create the SVGs. This drops the CDN dep."
+        ));
+        assert!(announces_unacted_action("I'll run the scan: starting now."));
+        // …but not on a "let me know" closing (no colon in the clause)…
+        assert!(!announces_unacted_action(
+            "Let me know if you want a different tone mapping (cooler, higher-contrast)."
+        ));
+        // …nor when the colon belongs to a later, non-action sentence.
+        assert!(!announces_unacted_action(
+            "That worked. Here is the result: 42."
+        ));
     }
 
     #[tokio::test]
