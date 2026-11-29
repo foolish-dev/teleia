@@ -7,7 +7,6 @@ members = [
     "crates/teleia-tools-bin",
     "crates/teleia-store",
     "crates/teleia-agent",
-    "crates/teleia-grogu",
 ]
 
 [workspace.package]
@@ -20,10 +19,10 @@ repository = "https://github.com/foolish-dev/teleia"
 [workspace.dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
-# `preserve_order`: without it serde_json backs its Map with a BTreeMap
-# and re-sorts every object at every depth on the way out. teleia-grogu
-# rewrites a user's noctalia settings.json in place and promises the
-# other keys survive verbatim — which was false for their ordering.
+# `preserve_order`: without it serde_json backs its Map with a BTreeMap and
+# re-sorts every object at every depth on the way out. Kept so anything that
+# round-trips a user's JSON preserves their key order verbatim rather than
+# silently alphabetising it.
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "process", "io-util", "sync", "signal"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
