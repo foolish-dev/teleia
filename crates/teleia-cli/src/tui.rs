@@ -259,7 +259,11 @@ fn parse_hex_palette(s: &str) -> Option<Theme> {
     let v: serde_json::Value = serde_json::from_str(s).ok()?;
     let get = |k: &str| -> Option<Color> {
         let hex = v.get(k)?.as_str()?.trim_start_matches('#');
-        if hex.len() != 6 {
+        // Require ASCII, not just 6 bytes: a 6-byte multibyte value (e.g. "€€")
+        // would pass a length-only check and then panic on the byte slices
+        // below at a non-char boundary. Valid hex is always ASCII, so this
+        // rejects the bad input gracefully (like a non-hex string does).
+        if hex.len() != 6 || !hex.is_ascii() {
             return None;
         }
         let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
@@ -6201,6 +6205,18 @@ fn render_entry(entry: &Entry, frame: usize, username: &str) -> Vec<Line<'static
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_hex_palette_rejects_non_ascii_without_panicking() {
+        // "€€" is 6 bytes but 2 chars: it must be rejected, not panic on a
+        // mid-codepoint byte slice. (Regression: a malformed stored
+        // grogu_palette pref crashed the TUI at startup.)
+        let bad = r##"{"bg":"€€","bg_hl":"#283457","fg":"#c0caf5","dim":"#414868","red":"#f7768e","green":"#9ece6a","yellow":"#e0af68","blue":"#7aa2f7","purple":"#bb9af7","cyan":"#7dcfff"}"##;
+        assert!(parse_hex_palette(bad).is_none());
+        // A fully valid palette still parses.
+        let ok = r##"{"bg":"#1a1b26","bg_hl":"#283457","fg":"#c0caf5","dim":"#414868","red":"#f7768e","green":"#9ece6a","yellow":"#e0af68","blue":"#7aa2f7","purple":"#bb9af7","cyan":"#7dcfff"}"##;
+        assert!(parse_hex_palette(ok).is_some());
+    }
 
     #[test]
     fn format_elapsed_keeps_a_stable_width_within_each_unit() {
