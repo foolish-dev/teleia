@@ -403,7 +403,14 @@ pub fn set_theme(name: &str) -> Option<&'static str> {
 }
 
 pub fn theme_names() -> Vec<&'static str> {
-    THEMES.iter().map(|(n, _)| *n).collect()
+    // "grogu" isn't a static THEME — it's the live wallpaper palette grogu
+    // writes to prefs.grogu_palette, applied by `/theme grogu` — but it's listed
+    // here so it shows up in `/theme` and tab-completion like a real theme.
+    THEMES
+        .iter()
+        .map(|(n, _)| *n)
+        .chain(std::iter::once("grogu"))
+        .collect()
 }
 
 fn current_theme_name() -> &'static str {
@@ -3687,6 +3694,25 @@ fn handle_slash(state: &mut State, agent: &mut Agent, cmd: &str) {
                     current_theme_name(),
                     names
                 )));
+            } else if arg == "grogu" {
+                // Re-apply the live wallpaper palette grogu writes to
+                // prefs.grogu_palette (the same one grogu pushes over SIGUSR1),
+                // so you can switch back to it after trying a built-in theme.
+                match agent.get_pref("grogu_palette") {
+                    Some(json)
+                        if !json.trim().is_empty() && set_custom_palette_from_json(&json) =>
+                    {
+                        set_pref_warn(state, agent, "theme", "grogu");
+                        state.push(Entry::Info(
+                            "switched theme to grogu (the live wallpaper palette)".into(),
+                        ));
+                    }
+                    _ => state.push(Entry::Error(
+                        "no grogu palette yet — grogu themes teleia from the wallpaper; \
+                         change the wallpaper (Meta+W) or run `grogu apply`"
+                            .into(),
+                    )),
+                }
             } else if let Some(canonical) = set_theme(arg) {
                 set_pref_warn(state, agent, "theme", canonical);
                 state.push(Entry::Info(format!("switched theme to {canonical}")));
@@ -7308,11 +7334,13 @@ mod tests {
     }
 
     #[test]
-    fn theme_names_lists_all_three() {
+    fn theme_names_lists_builtins_and_grogu() {
         let names = theme_names();
         assert!(names.contains(&"tokyo-night"));
         assert!(names.contains(&"catppuccin"));
         assert!(names.contains(&"dracula"));
+        // grogu (the live wallpaper palette) is offered alongside the built-ins
+        assert!(names.contains(&"grogu"));
     }
 
     #[test]
@@ -7341,8 +7369,8 @@ mod tests {
     fn menu_theme_lists_all_when_arg_empty() {
         let m = compute_menu("/theme ", &[], &[], &[]).unwrap();
         assert_eq!(m.kind, MenuKind::Theme);
-        // Three themes today: tokyo-night, catppuccin, dracula
-        assert_eq!(m.items.len(), 3);
+        // Three built-ins + grogu (the live wallpaper palette)
+        assert_eq!(m.items.len(), 4);
     }
 
     #[test]

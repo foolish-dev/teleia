@@ -395,7 +395,10 @@ async fn main() -> Result<()> {
         return update::self_update().await;
     }
     if let Some(theme) = args.theme.as_deref() {
-        if tui::set_theme(theme).is_none() {
+        // "grogu" is a valid name but not a static THEME — its palette comes from
+        // prefs.grogu_palette via apply_theme_from_store below, so set_theme
+        // (rightly) returns None for it; don't warn.
+        if theme != "grogu" && tui::set_theme(theme).is_none() {
             eprintln!(
                 "warning: unknown theme '{theme}'. Known: {}",
                 tui::theme_names().join(", ")
