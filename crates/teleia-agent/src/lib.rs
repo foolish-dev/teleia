@@ -540,6 +540,35 @@ fn announces_unacted_action(content: &str) -> bool {
     false
 }
 
+/// True when the turn's *final* sentence is a bare first-person action
+/// announcement with no colon behind it — e.g. "Let me proceed with everything
+/// I can do remotely, and create needed files." The colon checks
+/// ([`announces_unacted_action`] and the trailing `:`) only catch announcements
+/// that reach a colon; this catches the period-terminated (or unterminated)
+/// variant that ends the turn on prose. Excludes handoffs: a "let me know …",
+/// an "I'll be/wait …" state rather than an action, and the caller already
+/// drops turns that end on `?`.
+fn ends_in_unacted_action(content: &str) -> bool {
+    let lower = content.to_ascii_lowercase();
+    let Some(last) = lower
+        .split(['.', '!', '?', '\n'])
+        .map(str::trim)
+        .rfind(|s| !s.is_empty())
+    else {
+        return false;
+    };
+    const PHRASES: [&str; 5] = ["let me ", "let's ", "i'll ", "i will ", "i'm going to "];
+    // After the phrase, a handoff or state word rather than an action the model
+    // should have performed this turn: "let me know", "I'll be …", "I'll wait …".
+    const HANDOFFS: [&str; 4] = ["know", "be ", "wait", "let "];
+    for p in PHRASES {
+        if let Some(rest) = last.strip_prefix(p) {
+            return !HANDOFFS.iter().any(|h| rest.starts_with(h));
+        }
+    }
+    false
+}
+
 /// Appended when the model re-issues a call that already failed with the
 /// exact same arguments — recovery hints alone don't always break the loop,
 /// so name the loop itself.
@@ -1467,9 +1496,10 @@ impl Agent {
                     let trimmed = content_buf.trim_end();
                     if has_content
                         && dangling_retries < 1
+                        && !trimmed.ends_with('?')
                         && (trimmed.ends_with(':')
-                            || (!trimmed.ends_with('?')
-                                && announces_unacted_action(&content_buf)))
+                            || announces_unacted_action(&content_buf)
+                            || ends_in_unacted_action(&content_buf))
                     {
                         dangling_retries += 1;
                         self.push(Message::User {
@@ -2038,6 +2068,26 @@ mod tests {
         // …nor when the colon belongs to a later, non-action sentence.
         assert!(!announces_unacted_action(
             "That worked. Here is the result: 42."
+        ));
+    }
+
+    #[test]
+    fn ends_in_unacted_action_catches_period_terminated_announcements() {
+        // The real-world stall: announces an action, ends on a period, no tool.
+        assert!(ends_in_unacted_action(
+            "Let me proceed with everything I can do remotely via GitHub API, and create needed files."
+        ));
+        assert!(ends_in_unacted_action("I'll run the scan now"));
+        // …but not a "let me know" / "I'll be here" handoff…
+        assert!(!ends_in_unacted_action(
+            "Let me know if you want a different tone mapping."
+        ));
+        assert!(!ends_in_unacted_action(
+            "I'll be happy to help with anything else."
+        ));
+        // …nor a suggestion whose final sentence isn't an action clause.
+        assert!(!ends_in_unacted_action(
+            "Want to tackle any of these? Start with merging PR #13 would be the highest-value move."
         ));
     }
 
