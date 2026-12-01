@@ -1445,13 +1445,16 @@ impl Agent {
 
                 // An empty completion — no text AND no tool call — means the
                 // model ended its turn without doing anything. It happens on
-                // long agentic loops right after a tool result; left alone the
-                // agent just freezes. Nudge it once rather than storing an
-                // empty assistant message and stopping silently; if it comes
-                // back empty again, say so instead of looping.
+                // long agentic loops right after a tool result (and notably
+                // after a tool *error*): the local Heretic Qwen just gives up
+                // and emits nothing. Left alone the agent freezes. The empty is
+                // stochastic, so a re-ask usually recovers it — nudge up to
+                // twice before accepting defeat, rather than stopping on the
+                // first repeat. If it still comes back empty, say so instead of
+                // looping forever.
                 let has_content = !content_buf.trim().is_empty();
                 if !has_content && tool_calls.is_empty() {
-                    if empty_retries < 1 {
+                    if empty_retries < 2 {
                         empty_retries += 1;
                         self.push(Message::User {
                             content: "Your last turn produced no output and no tool call. \
@@ -1461,9 +1464,9 @@ impl Agent {
                         })?;
                         continue;
                     }
-                    let note =
-                        "the model returned an empty response twice — stopping; ask me to continue"
-                            .to_string();
+                    let note = "the model returned an empty response three times in a row — \
+                                stopping; ask me to continue"
+                        .to_string();
                     yield TurnEvent::AssistantStart;
                     yield TurnEvent::AssistantDelta(note.clone());
                     yield TurnEvent::AssistantEnd;
@@ -1980,12 +1983,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_empty_turns_stop_with_a_note() {
-        // Nudged once, still empty: stop with a visible note instead of looping.
-        let (base, server) = scripted_llm(vec![empty(), empty()]);
+    async fn empties_recover_on_the_third_try() {
+        // Empty twice, then content: the two extra nudges must keep the loop
+        // alive long enough for the model to come back — the whole point of
+        // retrying more than once, since the empties are stochastic.
+        let (base, server) = scripted_llm(vec![empty(), empty(), say("recovered")]);
         let mut agent = scripted_agent(base);
         let events = drive(&mut agent, "do it").await;
-        assert!(assistant_text(&events).contains("empty response twice"));
+        assert_eq!(assistant_text(&events), "recovered");
+        assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
+        server.join().expect("all scripted rounds consumed");
+    }
+
+    #[tokio::test]
+    async fn three_empty_turns_stop_with_a_note() {
+        // Nudged twice, still empty: stop with a visible note instead of looping.
+        let (base, server) = scripted_llm(vec![empty(), empty(), empty()]);
+        let mut agent = scripted_agent(base);
+        let events = drive(&mut agent, "do it").await;
+        assert!(assistant_text(&events).contains("empty response three times"));
         assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
         server.join().expect("all scripted rounds consumed");
     }
