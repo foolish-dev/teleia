@@ -2176,7 +2176,7 @@ fn translate_ex(cmd: &str) -> Result<String, String> {
         "pwd" => "pwd".to_string(),
         "version" => "version".to_string(),
         "tools" => "tools".to_string(),
-        "context" => "context".to_string(),
+        "context" => format!("context {arg}"),
         "compact" => "compact".to_string(),
         "copy" | "yank" | "y" => "copy".to_string(),
         "keys" => "keys".to_string(),
@@ -7035,6 +7035,14 @@ mod tests {
             translate_ex("loop 5 fix the tests").unwrap(),
             "loop 5 fix the tests"
         );
+    }
+
+    #[test]
+    fn ex_translates_context_with_its_argument() {
+        // Regression: the `context` arm dropped its arg, so `:context 32768`
+        // showed the status summary instead of setting the compaction budget.
+        assert_eq!(translate_ex("context 32768").unwrap(), "context 32768");
+        assert_eq!(translate_ex("context off").unwrap(), "context off");
     }
 
     #[test]
