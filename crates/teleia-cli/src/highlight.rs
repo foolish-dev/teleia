@@ -264,6 +264,9 @@ mod tests {
         );
         // Unchanged roles still resolve as before:
         assert_eq!(classify("comment.line.rust", p), (p.comment, false, true));
-        assert_eq!(classify("keyword.control.rust", p), (p.keyword, true, false));
+        assert_eq!(
+            classify("keyword.control.rust", p),
+            (p.keyword, true, false)
+        );
     }
 }
