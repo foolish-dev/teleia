@@ -1478,6 +1478,14 @@ impl Agent {
                     return;
                 }
 
+                // A productive round breaks the empty streak. The stop above is
+                // for empties *in a row* (its note says so), so a lone
+                // stochastic empty on a long, otherwise-working turn must reset
+                // the counter rather than inch it toward the cap across the
+                // whole turn. Reaching here means this round had content or a
+                // tool call, so the streak is over.
+                empty_retries = 0;
+
                 let assistant_msg = Message::Assistant {
                     content: has_content.then(|| content_buf.clone()),
                     tool_calls: tool_calls.clone(),
@@ -2004,6 +2012,37 @@ mod tests {
         assert!(assistant_text(&events).contains("empty response three times"));
         assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
         server.join().expect("all scripted rounds consumed");
+    }
+
+    #[tokio::test]
+    async fn scattered_empties_do_not_accumulate_to_the_stop() {
+        // The stop is for empties *in a row*. A stochastic empty on a long,
+        // otherwise-productive turn must reset the counter, not inch toward the
+        // cap over the whole turn. Three empties here, but each is broken by a
+        // real tool round, so the turn must run all the way to "done" — not
+        // stop after the third empty. server.join (every round consumed) is the
+        // real assertion: without the reset the turn stops at the third empty
+        // and the trailing `say("done")` round is never dialed.
+        let path =
+            std::env::temp_dir().join(format!("teleia-scattered-{}.txt", std::process::id()));
+        std::fs::write(&path, "ok\n").unwrap();
+        let args = serde_json::to_string(&json!({ "path": path })).unwrap();
+        let (base, server) = scripted_llm(vec![
+            empty(),
+            call("read", &args),
+            empty(),
+            call("read", &args),
+            empty(),
+            say("done"),
+        ]);
+        let mut agent = scripted_agent(base);
+        let events = drive(&mut agent, "work a while").await;
+        let text = assistant_text(&events);
+        assert!(text.contains("done"), "got: {text}");
+        assert!(!text.contains("empty response"), "stopped early: {text}");
+        assert!(matches!(events.last(), Some(TurnEvent::TurnEnd)));
+        server.join().expect("all scripted rounds consumed");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[tokio::test]
