@@ -839,9 +839,31 @@ impl LlmClient {
             let mut last_usage: Option<Usage> = None;
             let mut last_finish: Option<String> = None;
 
-            while let Some(chunk) = bytes.next().await {
-                let chunk = chunk.context("read stream chunk")?;
-                push_utf8_chunk(&mut buf, &mut carry, &chunk);
+            // `ended` lets the EOF arm run the drain once more on the final
+            // residual instead of breaking straight out — and never re-polls
+            // `bytes` after it yields None (the Stream contract doesn't promise
+            // that's safe).
+            let mut ended = false;
+            while !ended {
+                match bytes.next().await {
+                    Some(chunk) => {
+                        push_utf8_chunk(&mut buf, &mut carry, &chunk.context("read stream chunk")?);
+                    }
+                    // Stream closed. A well-behaved backend leaves only an empty
+                    // buffer here — the final event was `\n\n`-terminated before
+                    // `[DONE]`. But if it closed right after a last `data: {...}`
+                    // with no trailing blank line, that event is still in `buf`;
+                    // append the terminator so the drain below processes it
+                    // rather than dropping its finish_reason / final tool-call
+                    // fragment. (A whitespace-only residual has no event, so skip
+                    // it — appending would just make an empty event.)
+                    None => {
+                        if !buf.trim().is_empty() {
+                            buf.push_str("\n\n");
+                        }
+                        ended = true;
+                    }
+                }
 
                 while let Some(event) = next_sse_event(&mut buf) {
                     for line in event.lines() {
@@ -1659,6 +1681,72 @@ mod tests {
         // dropped instead of misattributed.
         assert_eq!(push_tool_capped(&mut acc, tool()), None);
         assert_eq!(acc.len(), MAX_TOOL_CALLS, "Vec did not grow past the cap");
+    }
+
+    // A backend that closes right after its final `data: {...}` with no trailing
+    // blank line must not lose that event. Serve exactly that shape (first event
+    // \n\n-terminated, last one not) and assert the final chunk's content AND
+    // finish_reason survive. Without the EOF residual-flush both stay stuck in
+    // the buffer: content is only "hello" and Done reports finish_reason: None.
+    #[tokio::test]
+    async fn final_event_without_trailing_blank_line_is_not_lost() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n\
+                   data: {\"choices\":[{\"delta\":{\"content\":\" world\"},\"finish_reason\":\"stop\"}]}";
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let body = sse.to_string();
+        let server = std::thread::spawn(move || {
+            let (sock, _) = listener.accept().expect("accept");
+            let mut reader = BufReader::new(sock);
+            let mut content_len = 0usize;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("header");
+                let line = line.trim();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    content_len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut req_body = vec![0u8; content_len];
+            reader.read_exact(&mut req_body).expect("req body");
+            let mut sock = reader.into_inner();
+            // No trailing \n\n after the last event — then the socket closes.
+            write!(
+                sock,
+                "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .expect("write response");
+        });
+
+        let client = LlmClient::new(base, "test-model");
+        let msgs = vec![Message::User {
+            content: "hi".into(),
+        }];
+        let mut stream = Box::pin(client.stream(&msgs, None));
+        let mut content = String::new();
+        let mut finish: Option<String> = None;
+        while let Some(ev) = stream.next().await {
+            match ev.expect("stream event") {
+                ChatEvent::ContentDelta(t) => content.push_str(&t),
+                ChatEvent::Done { finish_reason, .. } => finish = finish_reason,
+                _ => {}
+            }
+        }
+        server.join().expect("server thread");
+        assert_eq!(
+            content, "hello world",
+            "the final event's content was dropped"
+        );
+        assert_eq!(
+            finish.as_deref(),
+            Some("stop"),
+            "the final event's finish_reason was dropped"
+        );
     }
 
     #[test]
