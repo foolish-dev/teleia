@@ -106,25 +106,49 @@ fn style_for(stack: &ScopeStack, p: Palette) -> Style {
 }
 
 fn classify(scope: &str, p: Palette) -> (Color, bool, bool) {
-    // Order matters: more specific matches first. Returns
+    // Order matters: more specific matches first. Covers the common TextMate
+    // scopes — syntax, markup (markdown fences), tags, namespaces, escapes and
+    // language builtins — so few tokens fall through to `fg`. Returns
     // (color, bold, italic).
     if scope.contains("comment") {
         (p.comment, false, true)
+    } else if scope.contains("markup.heading") {
+        (p.function, true, false)
+    } else if scope.contains("markup.bold") || scope.contains("markup.strong") {
+        (p.fg, true, false)
+    } else if scope.contains("markup.italic") || scope.contains("markup.emphasis") {
+        (p.fg, false, true)
+    } else if scope.contains("markup.raw") || scope.contains("markup.inline") {
+        (p.string, false, false)
+    } else if scope.contains("markup.underline.link") || scope.contains("markup.link") {
+        (p.attribute, false, false)
+    } else if scope.contains("markup.list") {
+        (p.punctuation, false, false)
+    } else if scope.contains("markup.quote") {
+        (p.comment, false, true)
+    } else if scope.contains("constant.character.escape") || scope.contains("string.regexp") {
+        (p.attribute, false, false)
     } else if scope.contains("string") {
         (p.string, false, false)
-    } else if scope.contains("constant.numeric")
-        || scope.contains("constant.language")
-        || scope.contains("constant.character")
-    {
+    } else if scope.contains("constant") {
         (p.number, false, false)
     } else if scope.contains("entity.name.function") || scope.contains("support.function") {
         (p.function, true, false)
+    } else if scope.contains("entity.name.tag") {
+        (p.keyword, false, false)
     } else if scope.contains("entity.name.type")
+        || scope.contains("entity.name.class")
+        || scope.contains("entity.name.struct")
+        || scope.contains("entity.name.enum")
+        || scope.contains("entity.name.namespace")
+        || scope.contains("entity.name.module")
         || scope.contains("storage.type")
         || scope.contains("support.type")
         || scope.contains("support.class")
     {
         (p.type_, false, false)
+    } else if scope.contains("variable.language") {
+        (p.keyword, false, true)
     } else if scope.contains("keyword") || scope.contains("storage.modifier") {
         (p.keyword, true, false)
     } else if scope.contains("variable.parameter") || scope.contains("variable.other.member") {
@@ -204,5 +228,42 @@ mod tests {
     fn extension_from_args_returns_none_on_malformed_json() {
         assert_eq!(extension_from_read_args("not json"), None);
         assert_eq!(extension_from_read_args(r#"{"no-path":"x"}"#), None);
+    }
+
+    #[test]
+    fn classify_covers_markup_tags_and_builtins() {
+        let p = test_palette();
+        // Scopes that used to fall through to plain fg now resolve:
+        assert_eq!(
+            classify("markup.heading.1.markdown", p),
+            (p.function, true, false)
+        );
+        assert_eq!(
+            classify("markup.raw.inline.markdown", p),
+            (p.string, false, false)
+        );
+        assert_eq!(
+            classify("markup.underline.link.markdown", p),
+            (p.attribute, false, false)
+        );
+        assert_eq!(
+            classify("text.html entity.name.tag.html", p),
+            (p.keyword, false, false)
+        );
+        assert_eq!(
+            classify("source.rust entity.name.namespace.rust", p),
+            (p.type_, false, false)
+        );
+        assert_eq!(
+            classify("constant.character.escape.rust", p),
+            (p.attribute, false, false)
+        );
+        assert_eq!(
+            classify("variable.language.self.rust", p),
+            (p.keyword, false, true)
+        );
+        // Unchanged roles still resolve as before:
+        assert_eq!(classify("comment.line.rust", p), (p.comment, false, true));
+        assert_eq!(classify("keyword.control.rust", p), (p.keyword, true, false));
     }
 }
