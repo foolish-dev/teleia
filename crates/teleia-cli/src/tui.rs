@@ -186,9 +186,9 @@ struct Theme {
     light_fg: Color,
     bright_blue: Color,
     bright_purple: Color,
-    // Carried so teleia's palette mirrors grogu's in full, but with no fg role
-    // in the TUI yet: `black` is ANSI-0 (darker than `bg`), and these brights
-    // have no highlight slot their base accent doesn't already fill.
+    // Carried so teleia's palette mirrors grogu's in full. `black` is ANSI-0
+    // (darker than `bg`) with no TUI role yet; of the brights only bright_cyan
+    // earns a highlight slot (object members) — the rest duplicate a base accent.
     #[allow(dead_code)]
     black: Color,
     #[allow(dead_code)]
@@ -197,7 +197,6 @@ struct Theme {
     bright_green: Color,
     #[allow(dead_code)]
     bright_yellow: Color,
-    #[allow(dead_code)]
     bright_cyan: Color,
 }
 
@@ -6058,6 +6057,9 @@ fn highlight_palette() -> highlight::Palette {
         keyword: th.bright_purple,
         string: th.green,
         number: th.yellow,
+        // Named/language constants and self/this — red, distinct from numeric
+        // literals so a `true` or a `MAX` doesn't read as a plain number.
+        constant: th.red,
         function: th.bright_blue,
         type_: th.cyan,
         comment: th.dim,
@@ -6065,6 +6067,11 @@ fn highlight_palette() -> highlight::Palette {
         // but no longer indistinguishable from a comment.
         punctuation: th.light_fg,
         parameter: th.orange,
+        // Object fields/properties — bright_cyan, a lighter relative of the type
+        // colour, so a `foo.bar` member separates from a function parameter.
+        member: th.bright_cyan,
+        // Markup / HTML-XML tags — blue.
+        tag: th.blue,
         attribute: th.magenta,
         fg: th.fg,
     }

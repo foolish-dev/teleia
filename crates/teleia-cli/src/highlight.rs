@@ -23,11 +23,14 @@ pub struct Palette {
     pub keyword: Color,
     pub string: Color,
     pub number: Color,
+    pub constant: Color,
     pub function: Color,
     pub type_: Color,
     pub comment: Color,
     pub punctuation: Color,
     pub parameter: Color,
+    pub member: Color,
+    pub tag: Color,
     pub attribute: Color,
     pub fg: Color,
 }
@@ -130,12 +133,14 @@ fn classify(scope: &str, p: Palette) -> (Color, bool, bool) {
         (p.attribute, false, false)
     } else if scope.contains("string") {
         (p.string, false, false)
-    } else if scope.contains("constant") {
+    } else if scope.contains("constant.numeric") || scope.contains("constant.character") {
         (p.number, false, false)
+    } else if scope.contains("constant") {
+        (p.constant, false, false)
     } else if scope.contains("entity.name.function") || scope.contains("support.function") {
         (p.function, true, false)
     } else if scope.contains("entity.name.tag") {
-        (p.keyword, false, false)
+        (p.tag, false, false)
     } else if scope.contains("entity.name.type")
         || scope.contains("entity.name.class")
         || scope.contains("entity.name.struct")
@@ -148,10 +153,12 @@ fn classify(scope: &str, p: Palette) -> (Color, bool, bool) {
     {
         (p.type_, false, false)
     } else if scope.contains("variable.language") {
-        (p.keyword, false, true)
+        (p.constant, false, false)
     } else if scope.contains("keyword") || scope.contains("storage.modifier") {
         (p.keyword, true, false)
-    } else if scope.contains("variable.parameter") || scope.contains("variable.other.member") {
+    } else if scope.contains("variable.other.member") {
+        (p.member, false, false)
+    } else if scope.contains("variable.parameter") {
         (p.parameter, false, false)
     } else if scope.contains("punctuation") {
         (p.punctuation, false, false)
@@ -191,11 +198,14 @@ mod tests {
             keyword: Color::Rgb(187, 154, 247),
             string: Color::Rgb(158, 206, 106),
             number: Color::Rgb(224, 175, 104),
+            constant: Color::Rgb(247, 118, 142),
             function: Color::Rgb(122, 162, 247),
             type_: Color::Rgb(125, 207, 255),
             comment: Color::Rgb(86, 95, 137),
             punctuation: Color::Rgb(169, 177, 214),
             parameter: Color::Rgb(255, 158, 100),
+            member: Color::Rgb(164, 218, 255),
+            tag: Color::Rgb(90, 140, 230),
             attribute: Color::Rgb(255, 0, 124),
             fg: Color::Rgb(192, 202, 245),
         }
@@ -248,7 +258,7 @@ mod tests {
         );
         assert_eq!(
             classify("text.html entity.name.tag.html", p),
-            (p.keyword, false, false)
+            (p.tag, false, false)
         );
         assert_eq!(
             classify("source.rust entity.name.namespace.rust", p),
@@ -260,7 +270,20 @@ mod tests {
         );
         assert_eq!(
             classify("variable.language.self.rust", p),
-            (p.keyword, false, true)
+            (p.constant, false, false)
+        );
+        // Dedicated roles split off from ones they used to share:
+        assert_eq!(
+            classify("constant.language.rust", p),
+            (p.constant, false, false)
+        );
+        assert_eq!(
+            classify("source.js variable.other.member.js", p),
+            (p.member, false, false)
+        );
+        assert_eq!(
+            classify("constant.numeric.rust", p),
+            (p.number, false, false)
         );
         // Unchanged roles still resolve as before:
         assert_eq!(classify("comment.line.rust", p), (p.comment, false, true));
