@@ -343,7 +343,8 @@ struct Args {
     /// /keys inside teleia to see which are set. Ignored for Ollama.
     #[arg(long)]
     api_key: Option<String>,
-    /// Colour theme. Known: tokyo-night (default), catppuccin, dracula.
+    /// Colour theme. Known: tokyo-night (default), catppuccin, dracula, grogu
+    /// (the live wallpaper palette written by the grogu theming tool).
     #[arg(long)]
     theme: Option<String>,
     /// Skip the pre-flight check that pulls missing models via Ollama.

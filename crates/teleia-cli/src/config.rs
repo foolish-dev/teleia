@@ -9,8 +9,8 @@
 //   base_url    = "https://api.groq.com/openai/v1"
 //   api_key_env = "GROQ_API_KEY"
 //
-//   # Register an LSP server. Parsed but not yet wired into the tool
-//   # dispatch loop — placeholder for the eventual LSP feature.
+//   # Register an LSP server. Started at launch; exposes the `lsp_*`
+//   # tools to the agent.
 //   [lsps.rust]
 //   command       = "rust-analyzer"
 //   args          = []
