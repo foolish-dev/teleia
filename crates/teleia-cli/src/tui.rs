@@ -270,7 +270,39 @@ const DRACULA: Theme = Theme {
     bright_cyan: Color::Rgb(164, 255, 255),
 };
 
+// Thanatos — the fixed crimson identity shared with the desktop (niri focus
+// ring, Hyprland border, SDDM/Plasma accent all sit on `#b01624`). Crimson is
+// the primary chrome accent (the `purple` slot: brand mark, visual prompt,
+// menus); it is lifted slightly to `#c41e3a` so it stays legible on the warm
+// near-black background. The syntax hues stay distinct — teal, steel, sage,
+// amber — so highlighted code is still readable against the crimson chrome.
+const THANATOS: Theme = Theme {
+    cyan: Color::Rgb(112, 184, 190), // muted teal — secondary accent / insert prompt
+    purple: Color::Rgb(196, 30, 58), // crimson — primary accent (#c41e3a)
+    yellow: Color::Rgb(224, 170, 90), // amber
+    red: Color::Rgb(255, 94, 110),   // rose-red — errors, distinct from the crimson accent
+    blue: Color::Rgb(122, 150, 210), // steel blue
+    green: Color::Rgb(142, 176, 110), // sage
+    dim: Color::Rgb(138, 104, 110),  // muted mauve-grey
+    fg: Color::Rgb(232, 220, 216),   // warm off-white
+    bg: Color::Rgb(21, 16, 16),      // warm near-black
+    bg_hl: Color::Rgb(58, 22, 30),   // dark crimson selection
+    orange: Color::Rgb(224, 122, 74), // rust
+    magenta: Color::Rgb(224, 96, 140), // rose-magenta
+    light_fg: Color::Rgb(201, 184, 180),
+    black: Color::Rgb(14, 10, 10),
+    bright_red: Color::Rgb(255, 128, 138),
+    bright_green: Color::Rgb(163, 196, 125),
+    bright_yellow: Color::Rgb(240, 192, 112),
+    bright_blue: Color::Rgb(150, 174, 224),
+    bright_purple: Color::Rgb(230, 64, 92), // bright crimson
+    bright_cyan: Color::Rgb(144, 204, 212),
+};
+
+// `thanatos` is first so it is the default (index 0) when no `theme` pref is
+// set — teleia ships crimson to match the rest of the desktop.
 const THEMES: &[(&str, &Theme)] = &[
+    ("thanatos", &THANATOS),
     ("tokyo-night", &TOKYO_NIGHT),
     ("catppuccin", &CATPPUCCIN),
     ("dracula", &DRACULA),
@@ -3966,7 +3998,7 @@ fn draw(f: &mut ratatui::Frame, state: &mut State) {
     // Paint the entire frame with the active theme bg + fg first. Any
     // widget rendered on top inherits the base colours unless it sets
     // its own style — so spans/lines without an explicit fg pick up
-    // `th.fg` (Tokyo Night `#c0caf5`) instead of the terminal's
+    // `th.fg` (the active theme's foreground) instead of the terminal's
     // default white.
     f.render_widget(
         Block::default().style(Style::default().bg(paint_bg()).fg(th.fg)),
@@ -5992,8 +6024,8 @@ fn welcome_banner(width: u16, frame: usize) -> Vec<Line<'static>> {
     // stacked thing.
     out.push(Line::from(""));
 
-    // Pixel-art λ — the teleia brand mark, painted in the Tokyo Night
-    // gradient (cyan → blue → purple top-down). Sits between the
+    // Pixel-art λ — the teleia brand mark, painted in the active theme's
+    // cyan → blue → purple gradient (top-down). Sits between the
     // distro art and the wordmark to tie the two together.
     const LAMBDA: &[&str] = &[
         "  ▟▙    ",
@@ -7337,6 +7369,7 @@ mod tests {
 
     #[test]
     fn set_theme_returns_canonical_for_known() {
+        assert_eq!(set_theme("thanatos"), Some("thanatos"));
         assert_eq!(set_theme("tokyo-night"), Some("tokyo-night"));
         assert_eq!(set_theme("catppuccin"), Some("catppuccin"));
         assert_eq!(set_theme("dracula"), Some("dracula"));
@@ -7351,6 +7384,8 @@ mod tests {
     #[test]
     fn theme_names_lists_builtins_and_grogu() {
         let names = theme_names();
+        // thanatos ships first, so it is the default theme
+        assert_eq!(names[0], "thanatos");
         assert!(names.contains(&"tokyo-night"));
         assert!(names.contains(&"catppuccin"));
         assert!(names.contains(&"dracula"));
@@ -7384,8 +7419,9 @@ mod tests {
     fn menu_theme_lists_all_when_arg_empty() {
         let m = compute_menu("/theme ", &[], &[], &[]).unwrap();
         assert_eq!(m.kind, MenuKind::Theme);
-        // Three built-ins + grogu (the live wallpaper palette)
-        assert_eq!(m.items.len(), 4);
+        // Four built-ins (thanatos, tokyo-night, catppuccin, dracula) + grogu
+        // (the live wallpaper palette)
+        assert_eq!(m.items.len(), 5);
     }
 
     #[test]
