@@ -4,7 +4,7 @@ use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:11434/v1";
+pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:11435/v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "role", rename_all = "lowercase")]
@@ -468,7 +468,7 @@ pub fn resolve_model_name(model: &str) -> &str {
 /// Detect the base URL and API-key env-var value for a model name. Used
 /// as a fallback when the caller doesn't supply `--base-url` /
 /// `--api-key` explicitly. See [`PROVIDERS`] for the full routing table;
-/// unrecognized names fall back to local Ollama with no key.
+/// unrecognized names fall back to the local ogre server with no key.
 pub fn detect_endpoint(model: &str) -> (String, Option<String>) {
     match provider_for_model(model) {
         Some(p) => (p.base_url.to_string(), std::env::var(p.env_var).ok()),
@@ -477,9 +477,24 @@ pub fn detect_endpoint(model: &str) -> (String, Option<String>) {
 }
 
 /// True when the URL points at the default localhost Ollama port —
-/// the only case where the model-pull pre-flight makes sense.
+/// the only case where the Ollama-registry model-pull pre-flight makes sense.
 pub fn looks_like_ollama(base_url: &str) -> bool {
     base_url.contains("11434") || base_url.contains("ollama")
+}
+
+/// True when the URL points at an ogre server (its default port 11435, or a
+/// host/path naming it). ogre serves Ollama's native `/api/show` + `/api/tags`
+/// and relays OpenAI `/v1/chat/completions` to llama.cpp, but its `/api/pull`
+/// is Hugging-Face-native (`repo` + `file`), so it is not pull-compatible.
+pub fn looks_like_ogre(base_url: &str) -> bool {
+    base_url.contains(":11435") || base_url.contains("ogre")
+}
+
+/// A local server that answers Ollama's native `/api/show` / `/api/tags`:
+/// Ollama itself or ogre. Gates `num_ctx` detection and the local context
+/// budget — not the model pull, which is Ollama-only ([`looks_like_ollama`]).
+pub fn looks_like_local(base_url: &str) -> bool {
+    looks_like_ollama(base_url) || looks_like_ogre(base_url)
 }
 
 /// Pull the `num_ctx` value out of Ollama `/api/show`'s `parameters` blob (a
@@ -628,7 +643,7 @@ impl LlmClient {
     /// backends, or on any network / parse failure — callers fall back to a
     /// default. The native API sits at the host root, not `/v1`.
     pub async fn detect_ollama_num_ctx(&self) -> Option<u64> {
-        if !looks_like_ollama(&self.base_url) {
+        if !looks_like_local(&self.base_url) {
             return None;
         }
         let root = self.base_url.trim_end_matches('/');
@@ -1907,6 +1922,17 @@ mod tests {
         assert!(looks_like_ollama("http://ollama.example.com/v1"));
         assert!(!looks_like_ollama("https://api.anthropic.com/v1"));
         assert!(!looks_like_ollama("https://api.openai.com/v1"));
+    }
+
+    #[test]
+    fn ogre_is_local_but_not_ollama_pullable() {
+        // The default endpoint is ogre: native /api/show for num_ctx, but its
+        // HF-native /api/pull must never get an Ollama-registry pull.
+        assert!(looks_like_ogre(DEFAULT_BASE_URL));
+        assert!(looks_like_local(DEFAULT_BASE_URL));
+        assert!(!looks_like_ollama(DEFAULT_BASE_URL));
+        assert!(looks_like_local("http://127.0.0.1:11434/v1"));
+        assert!(!looks_like_local("https://api.openai.com/v1"));
     }
 
     #[test]

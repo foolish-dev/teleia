@@ -15,8 +15,8 @@
   <a href="https://buymeacoffee.com/cardoffoolm"><img src="assets/bmc-banner.svg" alt="Buy me a coffee — support τέλεια" width="320"></a>
 </p>
 
-teleia is a TUI coding agent for people who live in a terminal. It talks to a local Ollama server
-by default, or to one of twenty cloud providers picked from the model name. The model calls tools
+teleia is a TUI coding agent for people who live in a terminal. It talks to a local
+[ogre](https://github.com/foolish-dev/ogre) server (llama.cpp) by default, or to one of twenty cloud providers picked from the model name. The model calls tools
 (read, write, edit, bash, grep, git and more) in a loop until it stops asking, with a per-call
 permission gate. Every message is written to SQLite as it arrives, so a session survives a crash
 or a restart. There is no daemon: one binary, `teleia`.
@@ -27,11 +27,11 @@ or a restart. There is no daemon: one binary, `teleia`.
 
 ## Features
 
-- **Providers.** Local Ollama plus Anthropic, OpenAI, Google, xAI, DeepSeek, Mistral, Groq,
+- **Providers.** Local ogre (or Ollama) plus Anthropic, OpenAI, Google, xAI, DeepSeek, Mistral, Groq,
   OpenRouter, Cohere, Perplexity, Together, Fireworks, Cerebras, Hyperbolic, Nvidia, AI21,
   Anyscale, Lepton, DeepInfra and SambaNova. Claude models use Anthropic's native Messages API
   with prompt caching; the rest use the OpenAI-compatible `/chat/completions` endpoint. The
-  `/model` dropdown lists 210 cloud models plus whatever Ollama has cached.
+  `/model` dropdown lists 210 cloud models plus whatever the local server has installed.
 - **39 built-in tools**, MCP tools and five `lsp_*` tools in one dispatch loop (up to 100 tool
   rounds per turn).
 - **Permission modes.** PLAN (inspect only), BUILD (ask before every call) and AUTO (no prompts).
@@ -44,7 +44,8 @@ or a restart. There is no daemon: one binary, `teleia`.
   sets the reasoning-effort tier.
 - **Themes.** `tokyo-night` (default), `catppuccin`, `dracula`, plus `grogu`, a live palette
   written by the [grogu](https://github.com/foolish-dev/grogu) theming tool.
-- **Ollama pre-flight.** Missing models are offered for `ollama pull` with a progress bar.
+- **Ollama pre-flight.** With an Ollama endpoint, missing models are offered for `ollama pull`
+  with a progress bar.
 - **Self-update.** `teleia --self-update` downloads the latest release and checks it against
   `SHA256SUMS`. Startup also checks for a newer release and says so in the chat.
 - **Small extras.** Desktop notifications when a turn finishes, clipboard copy and paste, mouse
@@ -95,7 +96,7 @@ To upgrade later, run `teleia --self-update`.
 ## Quick start
 
 ```sh
-# local Ollama, default model hf.co/FoolDev/Thanatos-27B-HERETIC:Q4_K_M
+# local ogre (127.0.0.1:11435), default model hf.co/FoolDev/Thanatos-27B-HERETIC:Q4_K_M
 teleia
 
 # a cloud model: uses $ANTHROPIC_API_KEY, or asks for the key and saves it
@@ -113,7 +114,7 @@ Inside the TUI, type a request and press `Enter`. `/help` lists the slash comman
 | Flag | Description |
 | --- | --- |
 | `--model NAME` | Model to use. Without it, teleia restores the last-used model, else the default. |
-| `--base-url URL` | Override the provider endpoint picked from the model name. Ollama is `http://127.0.0.1:11434/v1`. |
+| `--base-url URL` | Override the provider endpoint picked from the model name. Local models go to ogre at `http://127.0.0.1:11435/v1`; pass `http://127.0.0.1:11434/v1` for Ollama. |
 | `--api-key KEY` | API key for a cloud provider. Overrides the env var and the saved key. |
 | `--theme NAME` | `tokyo-night`, `catppuccin`, `dracula` or `grogu`. |
 | `--no-pull` | Skip the Ollama pre-flight that pulls missing models. |
@@ -134,7 +135,7 @@ The model name selects the provider:
 3. Any other name containing `:` is an Ollama `family:tag` (`gpt-oss:20b`, `deepseek-r1:8b`)
    and stays local.
 4. An untagged name is matched by prefix against the table below.
-5. Everything else goes to local Ollama.
+5. Everything else goes to the local ogre server.
 
 | Prefix (untagged names) | Provider | Key env var |
 | --- | --- | --- |
@@ -173,6 +174,11 @@ teleia checks that the active model and its two default models
 (`hf.co/FoolDev/Thanatos-27B-HERETIC:Q4_K_M`, `hf.co/FoolDev/Janus-35B-HERETIC:latest`) are
 cached. It offers to pull any that are missing. A "no" is remembered for those models;
 `--pull-yes` overrides it. Non-interactive stdin counts as "yes".
+
+ogre (the default, `:11435` or `ogre` in the URL) has no registry pull. If the active model is
+not in its store, teleia prints how to add it (`ogre pull <hf-repo> <file.gguf>`). ogre resolves
+`hf.co/FoolDev/Thanatos-27B-HERETIC:Q4_K_M` to the store file
+`hf.co_FoolDev_Thanatos-27B-HERETIC.gguf` (tag dropped, `/` → `_`).
 
 ## Permission modes
 
@@ -313,7 +319,7 @@ The store is a SQLite file, created readable by its owner only:
   API keys, and the last 500 inputs for `Up`/`Down` recall.
 
 **Context budget.** teleia estimates the tokens sent per turn and compacts before a turn passes
-85% of the budget. For Ollama it reads the model's `num_ctx`. If it can't, it uses 262,144 for
+85% of the budget. For ogre or Ollama it reads the model's `num_ctx` from `/api/show`. If it can't, it uses 262,144 for
 Qwen/Janus/Thanatos models and 32,768 for other local models. Hosted models have no default budget, except
 `fable`/`mythos` models, which get 1,000,000. Provider context-overflow errors are caught, and
 with `/autocompact on` the turn compacts and retries. `/context N` sets the budget; `/context off`

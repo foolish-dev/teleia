@@ -1136,7 +1136,7 @@ impl Agent {
         let model = self.model().to_ascii_lowercase();
         if FABLE_BUDGET_MODELS.iter().any(|m| model.contains(m)) {
             Some(FABLE_DEFAULT_CONTEXT)
-        } else if teleia_llm::looks_like_ollama(self.llm.base_url()) {
+        } else if teleia_llm::looks_like_local(self.llm.base_url()) {
             // 262144 is the Qwen (Janus/Thanatos) native window; other local
             // models have unknown windows, so budget them to a reachable floor
             // that still fires compaction rather than the out-of-reach ceiling.

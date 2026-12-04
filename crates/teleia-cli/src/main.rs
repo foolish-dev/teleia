@@ -12,7 +12,7 @@ use clap::Parser;
 use futures_util::{pin_mut, StreamExt};
 use std::io::{BufRead, IsTerminal, Write};
 use teleia_agent::Agent;
-use teleia_llm::{detect_endpoint, looks_like_ollama, LlmClient, PullProgress};
+use teleia_llm::{detect_endpoint, looks_like_ogre, looks_like_ollama, LlmClient, PullProgress};
 use teleia_store::Store;
 
 /// Active model on first launch, when no `--model` was passed and no
@@ -323,12 +323,13 @@ struct Args {
     /// `grok-*` → xAI, `deepseek-*` → DeepSeek, `mistral-*` /
     /// `codestral-*` → Mistral. Use `groq:NAME` or `openrouter:NAME` for
     /// providers whose model names collide with local Ollama; anything
-    /// else routes to local Ollama. Omitted, it restores the last-used
+    /// else routes to the local ogre server. Omitted, it restores the last-used
     /// model (falling back to the built-in default on a fresh install).
     #[arg(long)]
     model: Option<String>,
     /// Override the auto-detected base URL. See --model for the
-    /// per-provider defaults; Ollama is http://127.0.0.1:11434/v1.
+    /// per-provider defaults; local models go to ogre at http://127.0.0.1:11435/v1
+    /// (pass http://127.0.0.1:11434/v1 for Ollama).
     #[arg(long)]
     base_url: Option<String>,
     /// API key for cloud backends. Falls back to the env var for the
@@ -504,6 +505,19 @@ async fn main() -> Result<()> {
                     let _ = store.set_pref(&format!("pull_declined:{m}"), "true");
                 }
             }
+        }
+    }
+
+    // ogre has no registry pull (its /api/pull is Hugging-Face-native), so a
+    // model missing from its store can't be fetched here — say how instead of
+    // letting the first chat request 404.
+    if looks_like_ogre(&base_url) {
+        let pre = LlmClient::new(base_url.clone(), model.clone());
+        if let Some(false) = pre.has_model().await {
+            eprintln!(
+                "· {model} is not in ogre's model store — add it with \
+                 `ogre pull <hf-repo> <file.gguf>` or drop the GGUF into ~/.ogre/models"
+            );
         }
     }
 
