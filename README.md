@@ -2,330 +2,434 @@
   <img src="assets/banner.svg" alt="τέλεια — a minimal TUI coding agent" width="720">
 </p>
 
-<p align="center">
-  <a href="https://github.com/foolish-dev/teleia/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/foolish-dev/teleia/actions/workflows/ci.yml/badge.svg?branch=dev"></a>
-  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
-</p>
+<h1 align="center">τέλεια (teleia)</h1>
+
+<p align="center">A terminal coding agent in one Rust binary: streaming chat, a tool-call loop, SQLite sessions, MCP and LSP servers.</p>
 
 <p align="center">
-  <a href="https://huggingface.co/FoolDev/Janus-35B"><img alt="FoolDev/Janus-35B on Hugging Face" src="https://img.shields.io/badge/%F0%9F%A4%97-FoolDev%2FJanus--35B-7aa2f7?logo=huggingface&logoColor=1a1b26&labelColor=24283b"></a>
-  <a href="https://huggingface.co/FoolDev/Thanatos-27B"><img alt="FoolDev/Thanatos-27B on Hugging Face" src="https://img.shields.io/badge/%F0%9F%A4%97-FoolDev%2FThanatos--27B-bb9af7?logo=huggingface&logoColor=1a1b26&labelColor=24283b"></a>
+  <a href="https://github.com/foolish-dev/teleia/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/foolish-dev/teleia/actions/workflows/ci.yml/badge.svg?branch=dev"></a>
+  <a href="LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
 <p align="center">
   <a href="https://buymeacoffee.com/cardoffoolm"><img src="assets/bmc-banner.svg" alt="Buy me a coffee — support τέλεια" width="320"></a>
 </p>
 
-**λ τέλεια — a minimal TUI coding agent (rewritten in Rust btw).** One binary, no daemon. Talks to a local Ollama or any of twenty cloud chat-completions endpoints (≈210 named models in the dropdown) and hosts MCP + LSP servers. Ships a minimal core of **39 built-in tools** — files, search, code lint/test, git, JSON, encoding, and web — dispatched in a tool-call loop until the model stops asking (`bash` and MCP servers cover the rest). Persists sessions to SQLite, resumes where you left off, and paints an OS-aware welcome banner on launch.
+teleia is a TUI coding agent for people who live in a terminal. It talks to a local Ollama server
+by default, or to one of twenty cloud providers picked from the model name. The model calls tools
+(read, write, edit, bash, grep, git and more) in a loop until it stops asking, with a per-call
+permission gate. Every message is written to SQLite as it arrives, so a session survives a crash
+or a restart. There is no daemon: one binary, `teleia`.
 
 <p align="center">
   <img src="assets/screenshot.svg" alt="τέλεια TUI session" width="780">
 </p>
 
+## Features
+
+- **Providers.** Local Ollama plus Anthropic, OpenAI, Google, xAI, DeepSeek, Mistral, Groq,
+  OpenRouter, Cohere, Perplexity, Together, Fireworks, Cerebras, Hyperbolic, Nvidia, AI21,
+  Anyscale, Lepton, DeepInfra and SambaNova. Claude models use Anthropic's native Messages API
+  with prompt caching; the rest use the OpenAI-compatible `/chat/completions` endpoint. The
+  `/model` dropdown lists 210 cloud models plus whatever Ollama has cached.
+- **39 built-in tools**, MCP tools and five `lsp_*` tools in one dispatch loop (up to 100 tool
+  rounds per turn).
+- **Permission modes.** PLAN (inspect only), BUILD (ask before every call) and AUTO (no prompts).
+- **Sessions in SQLite.** Messages persist as they stream. Sessions can be resumed, named,
+  loaded, deleted and compacted.
+- **Context management.** A per-model token budget with automatic compaction at 85%, a
+  `/context` breakdown, and per-result trimming of large tool output.
+- **Vim-style editing.** Insert, Normal, Visual, Replace, Search and Command (`:`) modes.
+- **Reasoning.** Reasoning models stream their thinking into a separate dimmed block. `/effort`
+  sets the reasoning-effort tier.
+- **Themes.** `tokyo-night` (default), `catppuccin`, `dracula`, plus `grogu`, a live palette
+  written by the [grogu](https://github.com/foolish-dev/grogu) theming tool.
+- **Ollama pre-flight.** Missing models are offered for `ollama pull` with a progress bar.
+- **Self-update.** `teleia --self-update` downloads the latest release and checks it against
+  `SHA256SUMS`. Startup also checks for a newer release and says so in the chat.
+- **Small extras.** Desktop notifications when a turn finishes, clipboard copy and paste, mouse
+  drag-select, a token counter, `/loop`, prompt templates, and a welcome banner that matches
+  your OS.
+
 ## Install
 
-Auto-detects your platform, downloads the latest prebuilt binary from GitHub Releases, falls back to a cargo source build if no prebuilt exists. Prebuilts cover Linux (x86_64 · aarch64 · armv7 · i686 · riscv64 · ppc64le · s390x), macOS (Intel + Apple Silicon), Windows (x86_64 · ARM64 · i686, MSVC + MinGW), and FreeBSD.
+Prebuilt binaries are published on
+[GitHub Releases](https://github.com/foolish-dev/teleia/releases) for Linux (x86_64, aarch64,
+armv7, i686, riscv64, ppc64le, s390x), macOS (Intel and Apple Silicon), Windows (x86_64, ARM64,
+i686; MSVC, plus x86_64 MinGW) and FreeBSD x86_64.
 
 ```sh
-# Linux / macOS — drops `teleia` into ~/.local/bin
+# Linux / macOS: installs `teleia` into ~/.local/bin
 curl -fsSL https://raw.githubusercontent.com/foolish-dev/teleia/dev/install.sh | sh
 ```
 
 ```powershell
-# Windows (PowerShell) — drops `teleia.exe` into %USERPROFILE%\.local\bin
+# Windows (PowerShell): installs teleia.exe into %USERPROFILE%\.local\bin
 irm https://raw.githubusercontent.com/foolish-dev/teleia/dev/install.ps1 | iex
 ```
 
 ```sh
-# any platform with Rust installed
+# from source, any platform with Rust
 cargo install --git https://github.com/foolish-dev/teleia teleia-cli
 ```
 
-After install it verifies the binary, appends the install dir to your shell rc / Windows user PATH if needed (idempotent), and hints at the next step for either an Ollama or a cloud-provider session.
+The installers pick the release asset for your platform and verify it against the release's
+`SHA256SUMS`. If no prebuilt exists for your platform they build from source with cargo. They
+also add the install directory to your PATH if it is missing.
 
-Overrides (env vars before the pipe on Unix, `$env:NAME = 'value'` on Windows):
-`PREFIX` install location (default `~/.local/bin`) ·
-`TAG` pin a release tag (default `latest`) ·
-`FROM_SOURCE=1` skip the prebuilt download and cargo-build from source ·
-`BRANCH` source-build branch (default `dev`) ·
-`NO_PATH=1` skip the PATH edit ·
-`NO_OLLAMA_HINT=1` skip the post-install nudge ·
-`AUTO_INSTALL=1` bootstrap rustup automatically if cargo is missing on a source build (no prompt) ·
-`NO_AUTO_INSTALL=1` never bootstrap; fall back to the manual-install error.
+Installer options (environment variables; on Windows set `$env:NAME = 'value'` first):
 
-On a source build with no Rust toolchain present, the installer otherwise prompts on `/dev/tty` (Unix) or `Read-Host` (Windows) before running the official rustup-init.
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `PREFIX` | `~/.local/bin` | install directory |
+| `TAG` | `latest` | release tag to install |
+| `FROM_SOURCE=1` | off | skip the prebuilt and build with cargo |
+| `BRANCH` | `dev` | branch for a source build |
+| `NO_PATH=1` | off | don't edit shell rc / user PATH |
+| `NO_OLLAMA_HINT=1` | off | skip the post-install hint |
+| `AUTO_INSTALL=1` | off | install rustup without asking if cargo is missing |
+| `NO_AUTO_INSTALL=1` | off | never offer to install rustup |
 
-`cargo run --release` works from a workspace clone.
+To upgrade later, run `teleia --self-update`.
 
-Upgrade an existing install in place with `teleia --self-update` — it downloads the latest prebuilt for your platform, verifies it against the release `SHA256SUMS`, and swaps the binary. No shell re-run needed.
-
-## Run
+## Quick start
 
 ```sh
-# default: local Ollama with hf.co/FoolDev/Thanatos-27B-HERETIC
+# local Ollama, default model hf.co/FoolDev/Thanatos-27B-HERETIC:Q4_K_M
 teleia
 
-# cloud — uses $ANTHROPIC_API_KEY, or prompts and saves the key
-teleia --model claude-fable-5
+# a cloud model: uses $ANTHROPIC_API_KEY, or asks for the key and saves it
+teleia --model claude-sonnet-4-6
 
-# resume the last session
-teleia --resume     # alias: --continue, -r
-
-# start in plan mode (read-only tools) or auto (no prompts)
-teleia --plan
-teleia --auto
+# resume the previous session
+teleia --resume
 ```
 
-Inside the TUI, switch models live with `/model NAME`; switch providers by changing the prefix. `Shift+Tab` cycles permission modes. Type `/help` to list every slash command.
+Inside the TUI, type a request and press `Enter`. `/help` lists the slash commands.
+`Shift+Tab` cycles the permission mode.
+
+## Command-line flags
+
+| Flag | Description |
+| --- | --- |
+| `--model NAME` | Model to use. Without it, teleia restores the last-used model, else the default. |
+| `--base-url URL` | Override the provider endpoint picked from the model name. Ollama is `http://127.0.0.1:11434/v1`. |
+| `--api-key KEY` | API key for a cloud provider. Overrides the env var and the saved key. |
+| `--theme NAME` | `tokyo-night`, `catppuccin`, `dracula` or `grogu`. |
+| `--no-pull` | Skip the Ollama pre-flight that pulls missing models. |
+| `--pull-yes`, `-y`, `--yes` | Pull missing models without asking. |
+| `--plan` | Start in PLAN mode. |
+| `--auto` | Start in AUTO mode. Conflicts with `--plan`. |
+| `--resume`, `-r`, `--continue` | Resume the most recent session. |
+| `--self-update`, `--upgrade` | Download, verify and install the latest release, then exit. |
+| `--version`, `--help` | Standard clap flags. |
+
+## Providers and models
+
+The model name selects the provider:
+
+1. A `[llms.NAME]` entry in the config file whose name equals the model wins.
+2. An explicit `provider:model` selector (for example `groq:llama-3.3-70b-versatile`) routes to
+   that provider. The prefix is stripped before the request is sent.
+3. Any other name containing `:` is an Ollama `family:tag` (`gpt-oss:20b`, `deepseek-r1:8b`)
+   and stays local.
+4. An untagged name is matched by prefix against the table below.
+5. Everything else goes to local Ollama.
+
+| Prefix (untagged names) | Provider | Key env var |
+| --- | --- | --- |
+| `claude-` | Anthropic | `ANTHROPIC_API_KEY` |
+| `gpt-`, `o1`, `o3`, `o4` | OpenAI | `OPENAI_API_KEY` |
+| `gemini-` | Google | `GEMINI_API_KEY` |
+| `grok-` | xAI | `XAI_API_KEY` |
+| `deepseek-` | DeepSeek | `DEEPSEEK_API_KEY` |
+| `mistral-`, `codestral-`, `open-codestral-`, `ministral-`, `pixtral-`, `magistral-`, `devstral-`, `voxtral-`, `mathstral-`, `open-mistral-`, `open-mixtral-` | Mistral | `MISTRAL_API_KEY` |
+| `command-` | Cohere | `COHERE_API_KEY` |
+| `sonar` | Perplexity | `PERPLEXITY_API_KEY` |
+| `jamba-` | AI21 | `AI21_API_KEY` |
+| selector only: `groq:` | Groq | `GROQ_API_KEY` |
+| selector only: `openrouter:` | OpenRouter | `OPENROUTER_API_KEY` |
+| selector only: `together:` | Together | `TOGETHER_API_KEY` |
+| selector only: `fireworks:` | Fireworks | `FIREWORKS_API_KEY` |
+| selector only: `cerebras:` | Cerebras | `CEREBRAS_API_KEY` |
+| selector only: `hyperbolic:` | Hyperbolic | `HYPERBOLIC_API_KEY` |
+| selector only: `nvidia:` | Nvidia | `NVIDIA_API_KEY` |
+| selector only: `anyscale:` | Anyscale | `ANYSCALE_API_KEY` |
+| selector only: `lepton:` | Lepton | `LEPTON_API_KEY` |
+| selector only: `deepinfra:` | DeepInfra | `DEEPINFRA_API_KEY` |
+| selector only: `sambanova:` | SambaNova | `SAMBANOVA_API_KEY` |
+
+Selectors are case-insensitive. `mistral:` is special because `mistral` is also an Ollama
+family: `mistral:mistral-large-latest` goes to Mistral's API, while `mistral:7b` stays local.
+
+**API keys.** Resolution order is `--api-key`, then the provider env var, then a key saved by
+teleia. When a cloud model has no key and stdin is a terminal, teleia asks for it with hidden
+input and saves it in its SQLite store under `api_key:<ENV_VAR>`. `/keys` shows which providers
+have a key. `/key PROVIDER` enters or replaces one. Switching to a cloud model with `/model`
+also opens the key prompt; `Enter` on an empty prompt keeps the saved key.
+
+**Ollama pre-flight.** When the endpoint looks like Ollama (`11434` or `ollama` in the URL),
+teleia checks that the active model and its two default models
+(`hf.co/FoolDev/Thanatos-27B-HERETIC:Q4_K_M`, `hf.co/FoolDev/Janus-35B-HERETIC:latest`) are
+cached. It offers to pull any that are missing. A "no" is remembered for those models;
+`--pull-yes` overrides it. Non-interactive stdin counts as "yes".
 
 ## Permission modes
 
-Three stances control tool execution — cycle with `Shift+Tab` or set explicitly:
+`Shift+Tab` cycles PLAN → BUILD → AUTO. The mode persists across launches.
 
-| mode      | chip    | behaviour                                                                  | trigger              |
-| --------- | ------- | -------------------------------------------------------------------------- | -------------------- |
-| **PLAN**  | blue    | only inspection built-ins run unprompted — filesystem reads, search, metadata, `sha256`, `diff` (plus `git`'s `status` / `diff` / `log` with non-flag paths); `fetch`, `web_search`, `env`, `lint`, `typecheck` and `test` prompt `y`/`n`/`a` because they reach the network or compile the working tree; the `lsp_*` queries run unprompted too, since a router may declare a name it owns read-only; every mutating tool, and every MCP tool regardless of its name, short-circuits with a synthetic "blocked: plan mode" result | `/plan`, `--plan`    |
-| **BUILD** | green (default) | every tool call pauses for `y` allow / `n` deny / `a` allow-all (auto)                          | `/build`, default    |
-| **AUTO**  | red     | every tool dispatches immediately, no prompts                              | `/auto`, `--auto`    |
+| Mode | Behaviour | Set with |
+| --- | --- | --- |
+| PLAN | Read-only built-ins run unprompted: file reads, `list`/`glob`/`grep`/`tree`, metadata, `diff`, `sha256`, the `lsp_*` queries, and `git status`/`diff`/`log` when no path looks like a flag. `fetch`, `web_search`, `env`, `lint`, `typecheck` and `test` ask first. Every other built-in and every MCP tool is blocked. | `/plan`, `:plan`, `--plan` |
+| BUILD (default) | Every tool call asks: `y`/`Enter` allow, `n`/`Esc` deny, `a` allow all. | `/build`, `/ask`, `:build` |
+| AUTO | Every tool call runs without asking. | `/auto`, `:auto`, `--auto` |
 
-`a` at any approval prompt allow-alls. From BUILD it also flips into AUTO for the rest of the session; from PLAN it approves only that call, so one keystroke can't jump the mode you deliberately picked. `Esc` denies.
+`a` in BUILD switches the session to AUTO. In PLAN, `a` approves only the current call.
 
-## Keybindings
+## Slash commands
 
-Four modes: **Insert** (default — type and edit), **Normal** (`Esc` to enter; vim motions), **Visual** (`v` from Normal; charwise selection over the chat scrollback), **Command** (`:` from Normal; vim ex-commands). The status-bar chip and input border colour signal the active mode.
+Commands autocomplete as you type; `Tab` accepts.
 
-### Insert mode
+| Command | Description |
+| --- | --- |
+| `/model [NAME]` | Show or switch the model. |
+| `/effort [off\|low\|medium\|high\|xhigh\|max\|leetcode]` | Reasoning effort, sent as `reasoning_effort`. `xhigh` and `leetcode` go on the wire as `max`. |
+| `/key PROVIDER`, `/keys` | Enter a provider key; list key status. |
+| `/plan`, `/build` (`/ask`), `/auto` | Permission mode. |
+| `/context [N\|off]` | Show the token breakdown, or set or clear the compaction budget. |
+| `/compact` | Summarize the conversation into a fresh session. The old one becomes `prev`. |
+| `/autocompact [on\|off]` | Compact and retry automatically on overflow. On by default. |
+| `/loop N PROMPT` | Submit `PROMPT` N times (1 to 100). |
+| `/prompt [NAME]` | Insert a template: `review`, `debug`, `explain`, `refactor`, `test`, `docs`, `security`, `perf`, `commit`, `plan`. |
+| `/save NAME`, `/load NAME` | Name the current session; load a named one. |
+| `/delete NAME` (`/rm`) | Delete a name, and the transcript once no name points at it. |
+| `/list` | List session names. |
+| `/reset` | Start a new session. The old one becomes `prev`. |
+| `/clear` | Clear the scrollback (the session is kept). |
+| `/show` (`/info`) | Session id, model and names. |
+| `/tools`, `/mcps`, `/lsps` | Tool inventory, MCP servers, LSP servers. |
+| `/mcps enable\|disable NAME` | Show or hide one MCP server's tools. Persisted. |
+| `/theme [NAME]` | Show or switch the theme. |
+| `/thinking [on\|off]` | Show or hide the reasoning stream (also `Ctrl+T`). |
+| `/notify [on\|off]` | Desktop notifications. |
+| `/transparent [on\|off]` | Use the terminal background instead of the theme's. |
+| `/copy` | Copy the last assistant reply. |
+| `/cd PATH`, `/pwd` | Change or show the working directory. |
+| `/update` | Show the result of the startup release check. |
+| `/version`, `/help`, `/quit` (`/exit`) | |
 
-| key                       | does                                                                |
-| ------------------------- | ------------------------------------------------------------------- |
-| `Tab`                     | accept autocomplete / ghost suggestion                              |
-| `Shift+Tab`               | cycle permission mode (PLAN → BUILD → AUTO)                         |
-| `Enter`                   | submit                                                              |
-| `Esc`                     | dismiss menu → clear drag-select → switch to Normal                 |
-| `Up` / `Down`             | history recall, or menu nav, or 1-line scroll (in priority order)   |
-| `PageUp` / `PageDown`     | scroll chat 5 lines                                                 |
-| `Left` / `Right`          | cursor                                                              |
-| `Home` / `End` / `Ctrl+A` / `Ctrl+E` | line start / end                                         |
-| `Ctrl+U`                  | clear input                                                         |
-| `Ctrl+W`                  | delete word before cursor                                           |
-| `Backspace` / `Delete`    | delete char before / at cursor                                      |
-| `Ctrl+Shift+V`            | paste from system clipboard (bracketed paste)                       |
-| middle-click              | paste from system clipboard (X11-style; works in any mode)          |
-| drag-select               | copy highlighted chat text (Wayland: wl-copy; else arboard; → tmux → OSC 52) |
-| `Ctrl+C`                  | abort the streaming turn                                            |
+## Keys and modes
 
-### Normal mode (`Esc` to enter)
+The status bar and the input border show the active mode.
 
-| key                          | does                                                  |
-| ---------------------------- | ----------------------------------------------------- |
-| `i` / `a` / `I` / `A`        | back to Insert (cursor / after / line start / line end) |
-| `v`                          | Visual mode (charwise selection in chat scrollback)   |
-| `:`                          | Command mode                                          |
-| `h` / `l` or `Left` / `Right` | cursor                                                |
-| `0` / `$` or `Home` / `End`  | line start / end                                      |
-| `w` / `b` / `e`              | word forward / back / end                             |
-| `j` / `k` or `Down` / `Up`   | scroll chat 1 line                                    |
-| `Ctrl+D` / `Ctrl+U`          | half-page scroll                                      |
-| `PageDown` / `PageUp`        | 5-line scroll                                         |
-| `gg` / `G`                   | jump to oldest / latest entries (G re-engages follow) |
-| `x` / `X`                    | delete char at / before cursor                        |
-| `D`                          | delete from cursor to end of input                    |
-| `dd`                         | clear input                                           |
-| `Tab`                        | accept suggestion                                     |
-| `Shift+Tab`                  | cycle permission mode                                 |
-| `Enter`                      | submit                                                |
+**Insert** (default)
 
-### Visual mode (`v` from Normal)
+| Key | Action |
+| --- | --- |
+| `Enter` | Submit. |
+| `Tab` | Accept the menu item or ghost suggestion. |
+| `Shift+Tab` | Cycle the permission mode. |
+| `Esc` | Close the menu, then clear the selection, then go to Normal. |
+| `Up` / `Down` | Menu navigation, input history, or scroll by one line. |
+| `PageUp` / `PageDown` | Scroll 5 lines. |
+| `Ctrl+A` / `Ctrl+E`, `Home` / `End` | Line start / end. |
+| `Ctrl+U` / `Ctrl+W` | Clear input / delete word before cursor. |
+| `Ctrl+T` | Toggle the reasoning stream (any mode). |
+| `Ctrl+C` | Clear the input; quit when it is already empty. |
 
-Charwise selection over the rendered chat scrollback — the keyboard equivalent of a left-click drag. The selection anchor drops at the top-left of the inner chat area; the hardware terminal cursor tracks the selection head so you can see where motions are taking you. `y` copies the highlighted text through the same channel stack as mouse drag-select (Wayland: wl-copy; else arboard; → tmux → OSC 52) and returns to Normal with the highlight still visible. `Esc` cancels and clears the highlight.
+**While a turn streams**, `Esc` or `Ctrl+C` interrupts it. You can keep typing, but `Enter` is ignored
+until the turn ends.
 
-| key                          | does                                                  |
-| ---------------------------- | ----------------------------------------------------- |
-| `h` / `l` or `Left` / `Right` | move selection head left / right (anchor stays)      |
-| `j` / `k` or `Down` / `Up`   | move selection head down / up                         |
-| `0` / `Home`                 | snap selection head to row start                      |
-| `$` / `End`                  | snap selection head to row end                        |
-| `y`                          | yank selection to clipboard, exit to Normal           |
-| `Esc`                        | cancel selection, exit to Normal                      |
+**Normal** (`Esc`)
 
-### Command mode (vim ex-commands)
+| Key | Action |
+| --- | --- |
+| `i` `a` `I` `A` | Back to Insert. |
+| `h` `l` `w` `b` `e` `0` `$` | Cursor motions in the input. |
+| `x` `X` `D` `dd` `r<c>` `R` | Edit the input; `R` enters Replace mode. |
+| `u` / `Ctrl+R` | Undo / redo input edits. |
+| `j` `k` | Scroll 1 line. `Ctrl+D` / `Ctrl+U` scroll 12. |
+| `gg` / `G` | Oldest / newest; `G` resumes following the output. |
+| `/` `n` `N` `*` `#` | Search the scrollback. |
+| `v` / `V` / `Ctrl+V` | Visual mode: charwise, linewise, blockwise. |
+| `y` | Copy the last assistant reply. |
+| `:` | Command mode. |
 
-From Normal mode, `:` opens a command line. The dropdown filters `EX_COMMANDS` by prefix; `Tab` / `Shift+Tab` cycle, `Enter` runs, `Esc` (or `Backspace` on an empty buffer) cancels. Vim aliases dispatch to the same handlers as the slash-commands:
+**Visual**: `h` `j` `k` `l`, `0`, `$` move the selection; `y` copies it; `Esc` cancels.
 
-| ex command                                              | does                                                  |
-| ------------------------------------------------------- | ----------------------------------------------------- |
-| `:q` / `:qa` / `:qall` / `:x` / `:exit`                 | quit                                                  |
-| `:w NAME` / `:wa` / `:wq NAME`                          | save session (no quit on `:wq`)                       |
-| `:e NAME` / `:l NAME` / `:edit NAME` / `:load NAME`     | load session                                          |
-| `:d NAME` / `:bd NAME` / `:delete NAME`                 | delete session name (+ transcript if last)            |
-| `:ls` / `:list`                                         | list sessions                                         |
-| `:enew` / `:new` / `:reset`                             | reset session                                         |
-| `:clear`                                                | clear scrollback                                      |
-| `:colo NAME` / `:colorscheme NAME` / `:theme NAME`      | theme                                                 |
-| `:cd PATH` / `:pwd`                                     | working directory                                     |
-| `:f` / `:file` / `:show` / `:info`                      | session info                                          |
-| `:model NAME`                                           | switch model                                          |
-| `:notify on\|off` / `:transparent on\|off`              | toggles                                               |
-| `:key PROVIDER` / `:keys`                               | api keys                                              |
-| `:mcps` / `:lsps` / `:tools`                            | tool inventory                                        |
-| `:plan` / `:build` / `:auto` / `:ask`                   | permission mode                                       |
-| `:copy` / `:yank` / `:y`                                | copy last assistant reply                             |
-| `:prompt NAME`                                          | prompt template                                       |
-| `:help` / `:h` / `:version`                             | misc                                                  |
+**Command** (`:`): vim-style aliases for the slash commands, for example `:q`, `:w NAME`, `:e NAME`,
+`:ls`, `:bd NAME`, `:enew`, `:colo NAME`, `:cd`. Commands with no slash equivalent are `:!CMD`
+(run a shell command and show the output), `:r FILE` (show a file in the chat) and `:noh`
+(clear highlights). A trailing `!` is ignored.
 
-### Mouse
-
-| gesture                       | does                                                       |
-| ----------------------------- | ---------------------------------------------------------- |
-| left-click + drag in chat     | drag-select; release copies via arboard / tmux / OSC 52    |
-| scroll wheel                  | scroll chat 3 lines per tick                               |
+**Mouse**: drag in the chat to select and copy; middle-click pastes; the wheel scrolls 3 lines.
+Copying tries `wl-copy` on Wayland, otherwise the system clipboard via `arboard`, then tmux, then
+OSC 52.
 
 ## Tools
 
-**39 built-ins** — a deliberately minimal core; `bash` covers everything else, and MCP servers add domain tools to the same dispatch loop. Every tool has a JSON-schema definition sent to the model; run `/tools` in the TUI for the live inventory. Read-only tools stay enabled in [PLAN mode](#permission-modes); mutating tools are gated.
+The model sees each tool's JSON schema. `/tools` lists the live set.
 
-- **Files & directories** — `read` `write` `edit` `multi_edit` `apply_patch` `rm` `cp` `mv` `mkdir` `touch` `symlink` `stat` `du` `realpath`
-- **Search & listing** — `list` `glob` `grep` `tree` `diff` `which` `wc` `head` `tail`
-- **Code: lint / test** — `lint` `format` `typecheck` `test`
-- **Git** — `git` (`status` / `diff` / `log` / `add` / `commit`)
-- **JSON & encoding** — `json` (RFC 6901 pointer) `replace` (regex) `base64` `hexdump` `sha256`
-- **System & web** — `bash` `env` `date` `fetch` `web_search`
-- **Session** — `todo_write`
+| Group | Tools |
+| --- | --- |
+| Files | `read` `write` `edit` `multi_edit` `apply_patch` `rm` `cp` `mv` `mkdir` `touch` `symlink` `stat` `du` `realpath` |
+| Search and listing | `list` `glob` `grep` `tree` `diff` `which` `wc` `head` `tail` |
+| Code | `lint` `format` `typecheck` `test` (the toolchain is chosen by file extension: cargo, ruff/flake8, pytest, eslint, npm, go, shellcheck) |
+| Git | `git` with `status`, `diff`, `log`, `add`, `commit` |
+| Data | `json` `replace` `base64` `hexdump` `sha256` |
+| System and web | `bash` `env` `date` `fetch` `web_search` |
+| Session | `todo_write` |
 
-A few worth calling out: `read` syntax-highlights via scope-aware syntect; `edit` does a unique-substring replace (fails if `old_string` isn't unique unless `replace_all`); `bash` combines stdout/stderr with a 30 s timeout; `web_search` is keyless (DuckDuckGo); `sha256` is hand-rolled (no hash crate). `lint`/`format`/`typecheck`/`test` auto-detect the toolchain by file extension.
+Notes:
 
-## Providers
+- `edit` replaces a unique substring and fails if the match is not unique, unless `replace_all` is set.
+- `bash` runs `bash -lc` and is killed after 120 s by default (`TELEIA_BASH_TIMEOUT_SECS`).
+- `fetch` is an HTTP GET with a 10 s timeout and a 1 MiB cap. `web_search` uses DuckDuckGo and
+  needs no key.
+- Tool output longer than 12,000 characters is trimmed (head and tail kept) in the model's copy.
+  The TUI still shows all of it.
 
-The model name picks the provider. Patterns match untagged names only: anything containing a `:` is read as an Ollama `family:tag` reference (`gpt-oss:20b`, `deepseek-r1:8b`, `command-r:latest`) and stays local, unless the part before the colon is a provider name. Use `provider:NAME` to disambiguate names that collide with local Ollama models. A name with no tag is still matched by pattern, so `gpt-oss` goes to OpenAI while `gpt-oss:20b` stays on Ollama — pick the tagged name from the `/model` list.
+The same tools are available outside the TUI through `teleia-tools-bin`:
+`teleia-tools-bin defs` prints the definitions as JSON, and `teleia-tools-bin run NAME` reads
+JSON arguments on stdin.
 
-| pattern                            | provider     | env var                 |
-| ---------------------------------- | ------------ | ----------------------- |
-| `claude-*`                         | Anthropic    | `ANTHROPIC_API_KEY`     |
-| `gpt-*`, `o1*`, `o3*`, `o4*`       | OpenAI       | `OPENAI_API_KEY`        |
-| `gemini-*`                         | Google       | `GEMINI_API_KEY`        |
-| `grok-*`                           | xAI          | `XAI_API_KEY`           |
-| `deepseek-*`                       | DeepSeek     | `DEEPSEEK_API_KEY`      |
-| `mistral-*`, `codestral-*`, `ministral-*`, `pixtral-*`, `magistral-*`, `devstral-*`, `voxtral-*`, `mathstral-*`, `open-mistral-*`, `open-mixtral-*`         | Mistral      | `MISTRAL_API_KEY`       |
-| `command-*`                        | Cohere       | `COHERE_API_KEY`        |
-| `sonar*`                           | Perplexity   | `PERPLEXITY_API_KEY`    |
-| `jamba-*`                          | AI21         | `AI21_API_KEY`          |
-| `groq:NAME`                        | Groq         | `GROQ_API_KEY`          |
-| `openrouter:NAME`                  | OpenRouter   | `OPENROUTER_API_KEY`    |
-| `together:NAME`                    | Together AI  | `TOGETHER_API_KEY`      |
-| `fireworks:NAME`                   | Fireworks    | `FIREWORKS_API_KEY`     |
-| `cerebras:NAME`                    | Cerebras     | `CEREBRAS_API_KEY`      |
-| `hyperbolic:NAME`                  | Hyperbolic   | `HYPERBOLIC_API_KEY`    |
-| `nvidia:NAME`                      | NVIDIA NIM   | `NVIDIA_API_KEY`        |
-| `anyscale:NAME`                    | Anyscale     | `ANYSCALE_API_KEY`      |
-| `lepton:NAME`                      | Lepton       | `LEPTON_API_KEY`        |
-| `deepinfra:NAME`                   | DeepInfra    | `DEEPINFRA_API_KEY`     |
-| `sambanova:NAME`                   | SambaNova    | `SAMBANOVA_API_KEY`     |
-| anything else                      | local Ollama | _none_                  |
+## Sessions
 
-`mistral:NAME` is the one selector with a body test, because `mistral` is also an Ollama model family: `mistral:mistral-large-latest` goes to Mistral's API, `mistral:7b` and `mistral:latest` stay on Ollama.
+The store is a SQLite file, created readable by its owner only:
 
-`claude-*` models route through Anthropic's native Messages API (prompt caching, native tool-use, `x-api-key`); every other cloud provider uses the OpenAI-compatible `/chat/completions` path. The `/model` dropdown pre-populates with ~210 named models across all twenty providers. `Tab` accepts, type to filter; any name is accepted including ones not in the catalog.
+| OS | Path |
+| --- | --- |
+| Linux and others | `$HOME/.local/share/teleia/teleia.sqlite` |
+| macOS | `~/Library/Application Support/teleia/teleia.sqlite` |
+| Windows | `%APPDATA%\teleia\teleia.sqlite` |
 
-**Keys.** `--api-key KEY` overrides the env-var fallback. Missing a key at startup or after `/model NAME`? teleia prompts with hidden input (`rpassword` at startup, in-TUI masked prompt mid-session) and saves the entered key under `prefs.api_key:<ENV_VAR>` so the next launch picks it up. `/keys` lists every provider + status; `/key PROVIDER` opens the prompt on demand. Env-var values win when set, so exporting overrides the saved one.
+`$XDG_DATA_HOME/teleia/teleia.sqlite` takes precedence on every OS when `XDG_DATA_HOME` is set.
 
-**Ollama pre-flight.** When the resolved endpoint is local Ollama, missing models trigger an interactive `pull from Ollama now? [Y/n]` with an animated progress bar. `--pull-yes` auto-confirms; `--no-pull` skips. Non-TTY stdin (scripts, CI, pipes) auto-confirms.
+- Each launch's session is named `last` and gets a timestamp name `s-YYYY-MM-DD-HHMMSS`.
+  `/reset` and `/compact` move `last` to `prev`, so `/load prev` reaches the previous session.
+- Sessions that never got past the system prompt are removed at startup.
+- Preferences persist in the same store: model, theme, permission mode, reasoning effort,
+  notification, transparency and thinking toggles, context budget, disabled MCP servers, saved
+  API keys, and the last 500 inputs for `Up`/`Down` recall.
 
-## Features
-
-- **OS-aware welcome banner** — `/etc/os-release` (or `cfg!(target_os = …)` on macOS / Windows / FreeBSD) picks a pixel-art panel: Arch / Ubuntu / Debian / Fedora / Alpine / NixOS / Gentoo / Void / openSUSE / macOS / Windows / FreeBSD or a generic Linux fallback. Lambda mark + `powered by λ τέλεια` watermark below.
-- **Modes** — Insert (default), Normal (`Esc`), Visual (`v` from Normal), Command (`:`). The status bar chip and input border colour signal the active mode.
-- **Slash commands** — `/reset`, `/compact`, `/clear`, `/save NAME`, `/load NAME`, `/delete NAME`, `/list`, `/model [NAME]`, `/key PROVIDER`, `/keys`, `/mcps`, `/lsps`, `/tools`, `/plan`, `/build`, `/auto`, `/prompt [NAME]`, `/theme [NAME]`, `/notify [on|off]`, `/transparent [on|off]`, `/copy`, `/cd PATH`, `/pwd`, `/version`, `/show`, `/help`, `/quit`.
-- **Vim commands** — `:q`/`:x`/`:qa`/`:qall` → quit, `:w`/`:wa` → save, `:e`/`:l` → load, `:colo`/`:theme` → theme, `:!CMD` → shell out, `:cd PATH`, `:pwd`, `:noh` (clear drag-select), `:version`, `:r FILE` (read into chat), `:enew` → reset. `EX_COMMANDS` dropdown autocompletes via Tab.
-- **Prompt templates** — `/prompt` lists 10 starters (`review`, `debug`, `explain`, `refactor`, `test`, `docs`, `security`, `perf`, `commit`, `plan`); `/prompt NAME` drops the template into the input box.
-- **Autocomplete** — ghost-text completion as you type + a drop-down listing every match. Up to 10 entries visible at a time; longer lists scroll via Up/Down keeping the selected row in view. Title shows total count (`models · 211`).
-- **Input editing** — readline-style `Left`/`Right`/`Home`/`End`, `Backspace`/`Delete`, `Ctrl+A/E/U/W`; `Up`/`Down` recall prior submissions. Typing stays live during a streaming turn; the input box grows vertically with content (cap = 1/3 of screen).
-- **Smart auto-scroll** — defaults to following the bottom. Scrolling up disengages bottom-following so streaming deltas don't yank you back down mid-read; reaching the bottom (scroll 0) via any down gesture re-engages. `G` jumps to bottom + re-engages. Scroll math uses `Paragraph::line_count` so it always lands at the last rendered visual row.
-- **Scrollbar** — right-edge thumb in `th.purple` over a `th.dim` track; only renders when there's overflow.
-- **Drag-select** — left-click + drag in the chat area highlights cells; release copies via [`arboard`](https://crates.io/crates/arboard) (Wayland / X11 / macOS / Windows). Works during streaming.
-- **Reasoning stream** — reasoning models stream their chain-of-thought to a dimmed `τέλεια · thinking` block, kept separate from the answer and never written back to the wire.
-- **Themes** — `tokyo-night` (default), `catppuccin`, `dracula`. Code highlighting follows the active theme (scope-aware mapping via syntect).
-- **Blur & transparency** — `/transparent on` (or `TELEIA_TRANSPARENT=1`) swaps the theme background for `Color::Reset`, letting the terminal's alpha and the compositor's blur bleed through. Pair with `alpha=0.85` in foot/alacritty + Hyprland's blur decoration; selection highlight, status chips, and mode badges stay opaque so they remain legible. See [`docs/RICE.md`](docs/RICE.md).
-- **Desktop autotheme** — pair teleia with the external [`grogu`](https://github.com/foolish-dev/grogu) binary to fan the active theme out to Noctalia shell, niri, vim/neovim, and back into teleia's own prefs. `grogu apply` (no args) reads the `theme` row teleia writes to its sqlite store, so `/theme dracula` → `grogu apply` repaints the desktop without typing the theme name twice. Designed to run as a Noctalia post-wallpaper-change hook so wallpaper rotation re-themes the system.
-- **Token tracker** — status bar shows `↑prompt ↓completion` totals for the session.
-- **Desktop notifications** — Linux `notify-send`, macOS `osascript`, Windows BurntToast (silently no-op if not installed). Toggle with `/notify on|off`.
-- **Streaming** — tokens render live via SSE with a blinking caret, braille spinners on tool calls, and a running-dot "thinking" indicator. `Esc` / `Ctrl+C` mid-turn aborts.
-
-## Session persistence
-
-Everything important survives a restart.
-
-- **Messages** stream to SQLite as they arrive — no "unsaved" state. Store lives at `$XDG_DATA_HOME/teleia/teleia.sqlite` (Linux), `~/Library/Application Support/teleia/teleia.sqlite` (macOS), `%APPDATA%\teleia\teleia.sqlite` (Windows). `$XDG_DATA_HOME` wins on any platform when set.
-- **Auto-bookmarks** — every launch is tagged `last`; `/reset` rotates the outgoing session to `prev`. So `teleia --resume` always picks up where you left off, and the run before that is recoverable with `/load prev`. Each session also gets a durable `s-YYYY-MM-DD-HHMMSS` alias so none orphan.
-- **Aliases** — `/save NAME` + `/load NAME` for sessions you want to keep by hand.
-- **Deletion** — `/delete NAME` drops the name, and drops the transcript with it once that was the session's last name. A session normally also answers to `last` and its `s-…` stamp, so the messages survive until nothing can reach them; the line you get back says which happened. The session you are currently typing into always keeps its transcript.
-- **Housekeeping** — a launch that gets quit at the prompt leaves a session holding nothing but the system prompt. Startup collects those (and their `s-…` aliases), so `/list` only ever shows conversations that happened. A session with an unreadable message row counts as content and is left alone.
-- **Compaction** — when a long session overflows the model's context window the turn stops with a `run /compact` hint instead of a raw provider 400. `/compact` has the model summarize the conversation (tool schemas dropped from that request, so a just-overflowed history still fits), then continues in a fresh session seeded with the summary; the old session rotates to `prev` like `/reset`.
-- **Sticky preferences** — theme, `/notify` toggle, `/transparent` toggle, permission mode, reasoning-effort tier, active model, and per-provider API keys all persist (CLI flags override). Launching `teleia` with no `--model` picks up wherever you last `/model`-ed.
-- **Input history** — last 500 submissions reload into the `Up`/`Down` recall buffer at startup, deduped against the most recent entry.
+**Context budget.** teleia estimates the tokens sent per turn and compacts before a turn passes
+85% of the budget. For Ollama it reads the model's `num_ctx`. If it can't, it uses 262,144 for
+Qwen/Janus/Thanatos models and 32,768 for other local models. Hosted models have no default budget, except
+`fable`/`mythos` models, which get 1,000,000. Provider context-overflow errors are caught, and
+with `/autocompact on` the turn compacts and retries. `/context N` sets the budget; `/context off`
+turns it off.
 
 ## Configuration
 
-Optional TOML at `$XDG_CONFIG_HOME/teleia/config.toml` (Linux), or the OS-native config dir on macOS / Windows.
+Optional file: `$XDG_CONFIG_HOME/teleia/config.toml`, otherwise `~/.config/teleia/config.toml`
+on Linux, `~/Library/Application Support/teleia/config.toml` on macOS and
+`%APPDATA%\teleia\config.toml` on Windows. A parse error prints a warning and teleia starts
+with an empty config.
 
 ```toml
-# Custom LLM endpoint. The name shows up in /model alongside the
-# pre-populated cloud + Ollama-cached entries.
-[llms.groq-llama]
+# A custom OpenAI-compatible endpoint, selected with --model my-llama or /model my-llama.
+[llms.my-llama]
 base_url    = "https://api.groq.com/openai/v1"
-api_key_env = "GROQ_API_KEY"
+api_key_env = "GROQ_API_KEY"   # or: api_key = "..."
 
-# MCP server. Spawned at startup; tools join the agent's catalogue.
-# `env` overrides the parent process for this child only.
+# An MCP server, spawned at startup. `env` applies to this child only.
 [mcps.filesystem]
 command = "npx"
 args    = ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 
-[mcps.github]
-command = "docker"
-args    = ["run", "-i", "--rm", "ghcr.io/github/github-mcp-server"]
+[mcps.filesystem.env]
+EXAMPLE_VAR = "value"
 
-[mcps.github.env]
-GITHUB_PERSONAL_ACCESS_TOKEN = "ghp_…"
-
-# LSP server. Spawned + initialised at startup; diagnostics, hover,
-# definition, references and workspace symbol search are exposed to the
-# agent as `lsp_diagnostics`, `lsp_hover`, `lsp_definition`,
-# `lsp_references` and `lsp_symbols`.
-# `root_patterns` gates the spawn: the server starts only when one of
-# them exists in the launch directory or an ancestor. Shell globs work.
-# Omit it to start the server anywhere.
+# An LSP server. With root_patterns set, it starts only if a matching file
+# (shell globs allowed) exists in the launch directory or one of its parents.
 [lsps.rust]
 command       = "rust-analyzer"
+args          = []
 root_patterns = ["Cargo.toml"]
 ```
 
-**MCP**: teleia speaks newline-delimited JSON-RPC over stdio — `initialize` + `notifications/initialized` + `tools/list` + `tools/call` + `resources/list`. Spawn failures stderr-warn but don't abort boot. `/mcps` lists running servers with tool + resource counts.
+| Table | Keys |
+| --- | --- |
+| `[llms.NAME]` | `base_url` (required), `api_key_env`, `api_key` |
+| `[mcps.NAME]` | `command` (required), `args`, `env` |
+| `[lsps.NAME]` | `command` (required), `args`, `root_patterns` |
 
-**LSP**: real Content-Length-framed JSON-RPC client. Each configured server gets `initialize` + `initialized`. `/lsps` shows live status + advertised `serverInfo`. Five tools reach the agent: `lsp_diagnostics` (pull diagnostics), `lsp_hover`, `lsp_definition`, `lsp_references` and `lsp_symbols` (`workspace/symbol`). Documents get a one-shot `textDocument/didOpen` lazily on first request, then a `didChange` per re-query; before a references call every open document whose mtime moved is re-synced, since that answer carries positions in files other than the one being queried. Requests are bounded at 30 s, and a server that misses that deadline is fenced off for the session rather than left to desynchronise the frame reader. Results fan out across every server that advertised the capability, then dedupe on (path, line, column). Rename and call hierarchy are out of scope — they are writes.
+**MCP.** teleia speaks newline-delimited JSON-RPC over stdio (protocol `2024-11-05`):
+`initialize`, `tools/list`, `tools/call`, `resources/list` and `resources/read`. Server tools join
+the built-ins. If any server lists resources, a `mcp_read_resource` tool is added. A server that
+fails to start is reported in `/mcps` and does not stop startup.
 
-Positions are 1-based everywhere they cross the agent boundary, so any `<path>:<line>:<col>` a tool prints feeds straight back into another one.
+**LSP.** Each server gets `initialize` / `initialized`. Five tools reach the model:
+`lsp_diagnostics`, `lsp_hover`, `lsp_definition`, `lsp_references` and `lsp_symbols`. Positions
+are 1-based. Requests time out after 30 s.
+
+### Environment variables
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `TELEIA_BASH_TIMEOUT_SECS` | `120` | Timeout for the `bash` tool and `:!CMD`. |
+| `TELEIA_MCP_TIMEOUT_SECS` | `600` | Timeout for one MCP `tools/call` or `resources/read`. |
+| `TELEIA_INHERIT_PROVIDER_KEYS` | unset | When non-empty, child processes keep the provider API key variables (see Security). |
+| `TELEIA_TRANSPARENT` | unset | `1`, `on` or `true` turns on transparency when no saved preference exists. |
+| `XDG_DATA_HOME`, `XDG_CONFIG_HOME` | | Override the store and config locations. |
+| `RUST_LOG` | | `tracing` log filter; logs go to stderr. |
+| provider key variables | | See [Providers and models](#providers-and-models). |
+
+### grogu theming
+
+[grogu](https://github.com/foolish-dev/grogu) writes a palette into teleia's store
+(`grogu_palette`) and sends `SIGUSR1` to repaint a running teleia (Unix only). `/theme grogu`
+switches back to that palette after you try a built-in theme. A palette must have the ten core
+colours (`bg`, `bg_hl`, `fg`, `dim`, `red`, `green`, `yellow`, `blue`, `purple`, `cyan`). The ten
+extended colours are optional and fall back to the nearest core colour. Compositor and terminal
+setup for a floating, translucent teleia window is in [docs/RICE.md](docs/RICE.md).
+
+## Security
+
+teleia runs commands and edits files on the model's behalf, as your user. There is no sandbox.
+
+- BUILD mode asks before every tool call; AUTO asks for none. In PLAN mode, MCP tools are always
+  blocked, because a server can give any tool a harmless-sounding name.
+- Every process teleia spawns for a tool (`bash`, `cargo`, `git` and others) has the provider
+  API key variables in the table above removed from its environment. This prevents accidental
+  leaks, for example a repository's `build.rs` reading `ANTHROPIC_API_KEY`. It does not stop
+  hostile code, which can still read teleia's own environment or your files.
+  `TELEIA_INHERIT_PROVIDER_KEYS=1` turns this off.
+- Saved API keys are stored in plain text in the SQLite store, which is created owner-only.
+- `git` tool calls pass paths after `--`, so a path cannot be read as an option.
 
 ## Layout
 
-```
+```text
 crates/
-  teleia-cli       # `teleia` binary + TUI + MCP client + LSP client
-  teleia-agent     # turn loop, permission gate, event stream
-  teleia-llm       # chat / pull / tags streaming, provider detection
-  teleia-tools     # the 39 built-in tools + dispatch
-  teleia-tools-bin # same dispatch as a stdin/stdout CLI
-  teleia-store     # sqlite session + prefs + input-history persistence
+  teleia-cli        the `teleia` binary: TUI, MCP client, LSP client, config, self-update
+  teleia-agent      turn loop, permission gate, compaction, system prompt
+  teleia-llm        streaming clients (OpenAI-compatible + Anthropic), provider routing, Ollama pull
+  teleia-tools      the 39 built-in tools and their dispatcher
+  teleia-tools-bin  the same tools as a stdin/stdout CLI
+  teleia-store      SQLite sessions, names, preferences, input history
+Karpathy.md         coding guidelines appended to the system prompt
+install.sh, install.ps1
 ```
 
-Built on `ratatui` + `crossterm`, `reqwest` (rustls), `rusqlite` (bundled), `syntect` (no C deps), `arboard`, `rpassword`.
+## Development
 
-## Rice
+CI runs on Linux, macOS and Windows with stable Rust (`rust-toolchain.toml`) and
+`RUSTFLAGS=-D warnings`:
 
-Hyprland / niri starter configs for floating τέλεια in a Tokyo
-Night-palette terminal with matching borders, rounded corners, and a
-purple→cyan accent gradient: [`docs/RICE.md`](docs/RICE.md). Foot /
-alacritty / kitty palette + JetBrains Mono Nerd Font included.
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo build --all-targets --locked
+cargo test --all-targets --locked
+```
+
+Run from a clone with `cargo run --release`. Pushing a `v*` tag builds the release binaries
+and `SHA256SUMS` and publishes a GitHub release (`.github/workflows/release.yml`).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
+
+`Karpathy.md` is vendored from
+[multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills).
