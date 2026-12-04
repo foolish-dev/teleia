@@ -301,7 +301,7 @@ const KNOWN_CLOUD_MODELS: &[&str] = &[
     about = "τέλεια — terminal coding agent. Streams chat, runs read/write/edit/bash, persists sessions to SQLite.",
     long_about = "τέλεια is a small TUI coding agent.\n\
                   \n\
-                  It talks to any OpenAI-compatible chat-completions endpoint — local Ollama (default), \
+                  It talks to any OpenAI-compatible chat-completions endpoint — local ogre (default) or Ollama, \
                   Anthropic, OpenAI, Google, xAI, DeepSeek, Mistral, Groq, or OpenRouter — picking the \
                   provider automatically from the model name unless --base-url is overridden. Tools \
                   round-trip in a loop until the model stops requesting them: `read`, `write`, \
